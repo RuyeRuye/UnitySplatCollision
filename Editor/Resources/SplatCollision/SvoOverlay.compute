@@ -1,0 +1,98 @@
+// SuperSplat Viewer SVO overlay algorithm, PlayCanvas Ltd. 2011-2026, MIT.
+#pragma kernel RenderOverlay
+StructuredBuffer<uint> _Words;
+RWTexture2D<float4> _Output;
+float4x4 _InverseRawVP;
+float3 _RawCamera, _GridMin;
+float _VoxelSize, _MaxDistance, _PixelSize, _OrthoPixelSize;
+int3 _GridSize;
+int2 _ImageSize;
+int _NodeCount, _TreeDepth, _Orthographic;
+float _NearClipZ, _FarClipZ;
+
+bool Occupied(int3 cell, out int skip)
+{
+    skip=1;
+    if(_NodeCount==0||any(cell<0)||any(cell>=_GridSize)) return false;
+    int3 block=cell>>2; uint index=0,word=0;
+    for(int level=_TreeDepth-1;level>=0;--level)
+    {
+        word=_Words[index];
+        if(word==0xff000000u) { skip=4<<(level+1); return true; }
+        uint mask=word>>24;
+        if(mask==0) break;
+        uint octant=((block.x>>level)&1)|(((block.y>>level)&1)<<1)|(((block.z>>level)&1)<<2);
+        if((mask&(1u<<octant))==0) { skip=4<<level; return false; }
+        index=(word&0xffffffu)+countbits(mask&((1u<<octant)-1));
+    }
+    word=_Words[index];
+    if(word==0xff000000u) { skip=4; return true; }
+    uint bit=((cell.z&3)<<4)|((cell.y&3)<<2)|(cell.x&3);
+    uint leaf=_Words[_NodeCount+(word&0xffffffu)*2+(bit>>5)];
+    return ((leaf>>(bit&31))&1)!=0;
+}
+bool Intersect(float3 o,float3 d,out float nearT,out float farT)
+{
+    nearT=0; farT=_MaxDistance;
+    float3 maxCorner=_GridMin+(float3)_GridSize*_VoxelSize;
+    for(int axis=0;axis<3;axis++)
+    {
+        if(abs(d[axis])<1e-12) { if(o[axis]<_GridMin[axis]||o[axis]>=maxCorner[axis])return false; }
+        else
+        {
+            float a=(_GridMin[axis]-o[axis])/d[axis],b=(maxCorner[axis]-o[axis])/d[axis];
+            nearT=max(nearT,min(a,b)); farT=min(farT,max(a,b));
+            if(nearT>farT)return false;
+        }
+    }
+    return true;
+}
+float4 Shade(float3 hitPosition,int axis,bool inside,float t)
+{
+    float3 f=frac((hitPosition-_GridMin)/_VoxelSize);
+    float3 edges=min(f,1-f)*_VoxelSize;
+    float edge=axis==0?min(edges.y,edges.z):axis==1?min(edges.x,edges.z):min(edges.x,edges.y);
+    float footprint=_Orthographic!=0?_OrthoPixelSize:t*_PixelSize;
+    float edgeLine=1-smoothstep(max(footprint,1e-6),max(footprint*1.5,2e-6),edge);
+    float brightness=axis==0?.85:axis==1?.65:.45;
+    float3 color=inside?float3(.95,.55,.2)*brightness:float3(brightness,brightness,brightness);
+    return float4(lerp(color,float3(.15,.15,.15),edgeLine),lerp(.4,.8,edgeLine));
+}
+[numthreads(8,8,1)]
+void RenderOverlay(uint3 id:SV_DispatchThreadID)
+{
+    if(any(id.xy>=(uint2)_ImageSize))return;
+    _Output[id.xy]=0;
+    float2 ndc=((float2(id.xy)+.5)/(float2)_ImageSize)*2-1;
+    float4 farPoint=mul(_InverseRawVP,float4(ndc,_FarClipZ,1));
+    if(abs(farPoint.w)<1e-12)return;
+    float3 farPosition=farPoint.xyz/farPoint.w,origin=_RawCamera;
+    if(_Orthographic!=0)
+    {
+        float4 nearPoint=mul(_InverseRawVP,float4(ndc,_NearClipZ,1));
+        origin=nearPoint.xyz/nearPoint.w;
+    }
+    float3 direction=normalize(farPosition-origin);
+    float t,farT; if(!Intersect(origin,direction,t,farT))return;
+    int dummy;
+    bool inside=Occupied((int3)floor((origin-_GridMin)/_VoxelSize),dummy);
+    int axis=abs(direction.x)>abs(direction.y)?(abs(direction.x)>abs(direction.z)?0:2):(abs(direction.y)>abs(direction.z)?1:2);
+    float nudge=_VoxelSize*1e-4;
+    for(int step=0;step<1024;step++)
+    {
+        float3 hitPosition=origin+direction*(t+nudge);
+        int3 cell=(int3)floor((hitPosition-_GridMin)/_VoxelSize);
+        if(any(cell<0)||any(cell>=_GridSize)||t>farT+nudge)
+        { if(inside&&t<=_MaxDistance) _Output[id.xy]=Shade(origin+direction*t,axis,true,t); return; }
+        int skip;
+        bool solid=Occupied(cell,skip);
+        if(solid!=inside) { _Output[id.xy]=Shade(origin+direction*t,axis,inside,t); return; }
+        // Hierarchical block skipping; mixed leaves advance at single-voxel precision.
+        int3 block=(cell/skip)*skip;
+        float3 edge=_GridMin+((float3)block+(float3)(direction>0)*skip)*_VoxelSize;
+        float3 nextT=float3(1e30,1e30,1e30);
+        for(int a=0;a<3;a++)if(abs(direction[a])>1e-12)nextT[a]=(edge[a]-origin[a])/direction[a];
+        axis=nextT.x<nextT.y?(nextT.x<nextT.z?0:2):(nextT.y<nextT.z?1:2);
+        t=max(t+nudge*.1,nextT[axis]);
+    }
+}

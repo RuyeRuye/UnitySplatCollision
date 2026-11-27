@@ -1,0 +1,1 @@
+{"name":"SplatCollision.Editor","rootNamespace":"SplatCollision.Editor","references":["SplatCollision.Core","SplatCollision.Unity"],"includePlatforms":["Editor"]}

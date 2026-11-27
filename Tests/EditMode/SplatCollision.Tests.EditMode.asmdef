@@ -1,0 +1,24 @@
+{
+  "name": "SplatCollision.Tests.EditMode",
+  "references": [
+    "SplatCollision.Core",
+    "SplatCollision.Unity",
+    "SplatCollision.Editor"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "optionalUnityReferences": [
+    "TestAssemblies"
+  ],
+  "defineConstraints": [
+    "SPLAT_COLLISION_TEST_FRAMEWORK"
+  ],
+  "versionDefines": [
+    {
+      "name": "com.unity.test-framework",
+      "expression": "1.0.0",
+      "define": "SPLAT_COLLISION_TEST_FRAMEWORK"
+    }
+  ]
+}

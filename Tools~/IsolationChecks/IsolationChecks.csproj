@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>netstandard2.1</TargetFramework><EnableDefaultCompileItems>false</EnableDefaultCompileItems><GenerateAssemblyInfo>false</GenerateAssemblyInfo><AssemblyName>SplatCollision.IsolationChecks</AssemblyName></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Runtime/Core/*.cs" /><Compile Include="../../Runtime/Unity/*.cs" /><Compile Include="../../Samples~/BasicRoaming/Runtime/*.cs" />
+    <Reference Include="UnityEngine.CoreModule"><HintPath>$(UnityManagedDir)/UnityEngine.CoreModule.dll</HintPath></Reference>
+    <Reference Include="UnityEngine.JSONSerializeModule"><HintPath>$(UnityManagedDir)/UnityEngine.JSONSerializeModule.dll</HintPath></Reference>
+    <Reference Include="UnityEngine.UnityWebRequestModule"><HintPath>$(UnityManagedDir)/UnityEngine.UnityWebRequestModule.dll</HintPath></Reference>
+  </ItemGroup>
+</Project>

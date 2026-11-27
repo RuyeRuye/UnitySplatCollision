@@ -1,0 +1,26 @@
+{
+  "name": "SplatCollision.Tests.PlayMode",
+  "references": [
+    "SplatCollision.Core",
+    "SplatCollision.Unity",
+    "Unity.InputSystem"
+  ],
+  "optionalUnityReferences": [
+    "TestAssemblies"
+  ],
+  "defineConstraints": [
+    "SPLAT_COLLISION_TEST_FRAMEWORK"
+  ],
+  "versionDefines": [
+    {
+      "name": "com.unity.test-framework",
+      "expression": "1.0.0",
+      "define": "SPLAT_COLLISION_TEST_FRAMEWORK"
+    },
+    {
+      "name": "com.unity.inputsystem",
+      "expression": "1.0.0",
+      "define": "SPLAT_COLLISION_INPUT_SYSTEM"
+    }
+  ]
+}

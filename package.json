@@ -1,0 +1,29 @@
+{
+  "name": "io.github.ruyeruye.splat-collision",
+  "displayName": "Splat Collision",
+  "version": "0.2.0",
+  "unity": "6000.3",
+  "author": {
+    "name": "Ruye",
+    "url": "https://github.com/RuyeRuye"
+  },
+  "description": "A collision-only Unity package for Gaussian splatting scenes. It loads SuperSplat SVOs and performs SVO-based spatial/collision queries—independent of Unity Physics and without rendering splats—to enable walk/fly navigation, layered placement, Unity APIs, and editor previews.",
+  "license": "MIT",
+  "keywords": [
+    "splat",
+    "svo",
+    "collision",
+    "roaming"
+  ],
+  "samples": [
+    {
+      "displayName": "Basic Roaming",
+      "description": "Synthetic collision and a runtime roaming bootstrap; no Gaussian renderer required.",
+      "path": "Samples~/BasicRoaming"
+    }
+  ],
+  "dependencies": {
+    "com.unity.modules.jsonserialize": "1.0.0",
+    "com.unity.modules.unitywebrequest": "1.0.0"
+  }
+}

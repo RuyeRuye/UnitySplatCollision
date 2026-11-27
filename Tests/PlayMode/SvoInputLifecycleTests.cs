@@ -1,0 +1,99 @@
+#if SPLAT_COLLISION_INPUT_SYSTEM && ENABLE_INPUT_SYSTEM
+using System.Collections;
+using System.Reflection;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
+using UnityEngine.TestTools;
+
+namespace SplatCollision.Tests
+{
+    public sealed class SvoInputLifecycleTests
+    {
+        static void Invoke(SvoPlayerInput input, string method) => typeof(SvoPlayerInput).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic).Invoke(input, null);
+
+        [UnityTest]
+        public IEnumerator RemoteCoordinatorOwnsMovementResetAndNavigation()
+        {
+            var owner = new GameObject("remote input controllers");
+            var adapter = new GameObject("separate input adapter");
+            var previous = Keyboard.current;
+            var keyboard = InputSystem.AddDevice<Keyboard>();
+            try
+            {
+                var source = owner.AddComponent<SvoCollider>();
+                source.SetData(SvoCollisionData.TakeOwnership(new SvoMetadata("1.1", default, new SvoVector3(4, 4, 4), 1, 4, 0, 1, 2), new byte[12]));
+                owner.transform.position = new Vector3(2, 2, -2);
+                var walk = owner.AddComponent<SvoCharacterController>(); walk.Configure(source); walk.UpdateAutomatically = false;
+                var fly = owner.AddComponent<SvoFlyController>(); fly.Configure(source); fly.UpdateAutomatically = false;
+                var walkClick = owner.AddComponent<SvoClickToMove>(); walkClick.Configure(walk);
+                var flyClick = owner.AddComponent<SvoClickToFly>(); flyClick.Configure(fly);
+                var modes = owner.AddComponent<SvoRoamingController>(); modes.Configure(walk, fly, walkClick, flyClick);
+                var input = adapter.AddComponent<SvoPlayerInput>();
+                typeof(SvoPlayerInput).GetField("roaming", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(input, modes);
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.W, Key.LeftShift));
+                InputSystem.Update();
+                foreach (var mode in new[] { SvoRoamingMode.Walk, SvoRoamingMode.Fly })
+                {
+                    Assert.That(modes.TrySetMode(mode), Is.True);
+                    Assert.That(modes.ActiveController.TryInitialize(), Is.True);
+                    Invoke(input, "Update");
+                    if (Application.isFocused)
+                    {
+                        Assert.That((mode == SvoRoamingMode.Walk ? walk.HasManualInput : fly.HasManualInput), Is.True);
+                        Assert.That(modes.ActiveController.NavigationSpeedScale, Is.EqualTo(mode == SvoRoamingMode.Fly ? 4 : 2));
+                    }
+                    modes.ActiveController.SetInputSpeedMultiplier(3);
+                    if (mode == SvoRoamingMode.Walk) walk.SetMoveInput(Vector2.one); else fly.SetMoveInput(Vector3.one);
+                    Invoke(input, "ClearMovement");
+                    Assert.That((mode == SvoRoamingMode.Walk ? walk.HasManualInput : fly.HasManualInput), Is.False);
+                    Assert.That(modes.ActiveController.NavigationSpeedScale, Is.EqualTo(1));
+                    Assert.That(modes.ActiveNavigation.TryNavigateTo(new Vector3(3, 2, -3), Vector3.up), Is.True);
+                    input.SetUiMode(true);
+                    Assert.That(modes.IsPaused, Is.True);
+                    Assert.That(modes.ActiveNavigation.IsNavigating, Is.False);
+                    Assert.That((mode == SvoRoamingMode.Walk ? walk.HasManualInput : fly.HasManualInput), Is.False);
+                    input.ResumeNavigation();
+                    Assert.That(modes.IsPaused, Is.False);
+                }
+                input.enabled = false;
+                yield return null;
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(keyboard);
+                if (previous != null && previous.added) previous.MakeCurrent();
+                Object.DestroyImmediate(adapter);
+                Object.DestroyImmediate(owner);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator DisablingUnownedAdapterDoesNotReleaseAnotherCursorLock()
+        {
+            var owner = new GameObject("unowned cursor adapter");
+            var oldLock = Cursor.lockState;
+            bool oldVisible = Cursor.visible;
+            try
+            {
+                var input = owner.AddComponent<SvoPlayerInput>();
+                Cursor.lockState = CursorLockMode.Locked;
+                Cursor.visible = false;
+                input.UnlockCursor();
+                Assert.That(Cursor.lockState, Is.EqualTo(CursorLockMode.Locked));
+                Assert.That(Cursor.visible, Is.False);
+                input.enabled = false;
+                Assert.That(Cursor.lockState, Is.EqualTo(CursorLockMode.Locked));
+                yield return null;
+            }
+            finally
+            {
+                Cursor.lockState = oldLock;
+                Cursor.visible = oldVisible;
+                Object.DestroyImmediate(owner);
+            }
+        }
+    }
+}
+#endif
