@@ -1,0 +1,23 @@
+{
+  "name": "SplatCollision.Tests.PhysXPrototype",
+  "references": [],
+  "optionalUnityReferences": [
+    "TestAssemblies"
+  ],
+  "defineConstraints": [
+    "SPLAT_COLLISION_TEST_FRAMEWORK",
+    "SPLAT_COLLISION_NATIVE_PHYSICS"
+  ],
+  "versionDefines": [
+    {
+      "name": "com.unity.test-framework",
+      "expression": "1.0.0",
+      "define": "SPLAT_COLLISION_TEST_FRAMEWORK"
+    },
+    {
+      "name": "com.unity.modules.physics",
+      "expression": "1.0.0",
+      "define": "SPLAT_COLLISION_NATIVE_PHYSICS"
+    }
+  ]
+}

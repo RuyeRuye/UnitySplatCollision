@@ -13,14 +13,13 @@ namespace SplatCollision
         Fly,
     }
 
-    /// <summary>Coordinates one eye writer across Walk/Fly, preserving world pose and cancelling residual input/targets.</summary>
+    /// <summary>Coordinates one driven object across Walk/Fly, preserving world pose and cancelling residual input/targets.</summary>
     [DisallowMultipleComponent, DefaultExecutionOrder(-120)]
     public sealed class SvoRoamingController : MonoBehaviour
     {
         [SerializeField] SvoCharacterController walk;
         [SerializeField] SvoFlyController fly;
-        [SerializeField] SvoClickToMove clickToMove;
-        [SerializeField] SvoClickToFly clickToFly;
+        [SerializeField] SvoClickNavigation clickNavigation;
         [SerializeField] SvoRoamingMode mode = SvoRoamingMode.Walk;
         bool paused, applied;
         SvoRoamingMode appliedMode;
@@ -37,47 +36,65 @@ namespace SplatCollision
         /// <summary>Optional navigation for the applied mode.</summary>
         public ISvoNavigation ActiveNavigation => navigation;
 
-        /// <summary>Active eye transform.</summary>
-        public Transform EyeTransform => active != null ? active.EyeTransform : transform;
+        /// <summary>The active controller's pose output, or this Transform before selection.</summary>
+        public Transform DrivenTransform => active != null ? active.DrivenTransform : transform;
 
         /// <summary>Whether both locomotion controllers are paused.</summary>
         public bool IsPaused => paused;
 
-        /// <summary>Whether the shared spawn belongs to the active source.</summary>
-        public bool HasSpawn => active != null && spawn.Has(active.CollisionSource);
+        /// <summary>Whether the shared spawn belongs to the active driven object and motion frame.</summary>
+        public bool HasSpawn => active != null && spawn.Has(SvoMotionBinding.Capture(active));
 
         /// <summary>Raised once after a successful mode change, not an idempotent request.</summary>
         public event Action<SvoRoamingMode> ModeChanged;
 
-        /// <summary>Binds both controllers and optional click sources; missing local references are filled.</summary>
-        public void Configure(SvoCharacterController walking, SvoFlyController flying, SvoClickToMove walkingClick = null, SvoClickToFly flyingClick = null)
+        /// <summary>Binds both controllers and an optional shared navigator; missing local references are filled.</summary>
+        public void Configure(SvoCharacterController walking, SvoFlyController flying, SvoClickNavigation targetNavigation = null)
         {
-            CancelNavigation();
-            walk = walking; fly = flying; clickToMove = walkingClick; clickToFly = flyingClick;
+            var oldWalk = walk;
+            var oldFly = fly;
+            var oldNavigation = clickNavigation;
+            walk = walking;
+            fly = flying;
+            clickNavigation = targetNavigation;
 
             FillMissingReferences();
-            ApplyRequested();
+            if (!ApplyRequested() && applied)
+            {
+                walk = oldWalk;
+                fly = oldFly;
+                clickNavigation = oldNavigation;
+            }
         }
 
         void FillMissingReferences()
         {
-            if (walk == null) walk = GetComponent<SvoCharacterController>();
-            if (fly == null) fly = GetComponent<SvoFlyController>();
-            if (clickToMove == null) clickToMove = GetComponent<SvoClickToMove>();
-            if (clickToFly == null) clickToFly = GetComponent<SvoClickToFly>();
+            if (walk == null)
+                walk = GetComponent<SvoCharacterController>();
+            if (fly == null)
+                fly = GetComponent<SvoFlyController>();
+            if (clickNavigation == null)
+                clickNavigation = GetComponent<SvoClickNavigation>();
         }
 
         void Reset() => FillMissingReferences();
 
-        void OnValidate() { /* Serialized requests are applied on the main-thread Update, never here. */ }
+        void OnValidate()
+        { /* Serialized requests are applied on the main-thread Update, never here. */
+        }
 
-        void Awake() { FillMissingReferences(); ApplyRequested(); }
+        void Awake()
+        {
+            FillMissingReferences();
+            ApplyRequested();
+        }
 
         void Update() => ApplyRequested();
 
         void LateUpdate()
         {
-            if (!spawn.IsCaptured && active != null && active.IsInitialized) spawn.Capture(active);
+            if (active != null && active.IsInitialized && !HasSpawn)
+                spawn.Capture(active);
         }
 
         bool ApplyRequested()
@@ -87,80 +104,128 @@ namespace SplatCollision
             var behaviour = next as Behaviour;
             if (behaviour == null || !behaviour.gameObject.activeInHierarchy)
             {
-                if (applied) mode = appliedMode;
+                if (applied)
+                    mode = appliedMode;
                 return false;
             }
-            ISvoNavigation nextNavigation = requested == SvoRoamingMode.Fly ? (ISvoNavigation)clickToFly : clickToMove;
-            if (applied && requested == appliedMode && ReferenceEquals(next, active) && ReferenceEquals(nextNavigation, navigation)) return true;
-            var pose = new Pose(EyeTransform.position, EyeTransform.rotation);
-            if (!SvoControllerBinding.Valid(pose)) { if (applied) mode = appliedMode; return false; }
+            ISvoNavigation nextNavigation = clickNavigation;
+            if (applied && requested == appliedMode && ReferenceEquals(next, active) && ReferenceEquals(nextNavigation, navigation))
+                return true;
             bool switching = applied;
+            var driven = next.DrivenTransform;
+            if (driven == null || switching && !ReferenceEquals(driven, DrivenTransform))
+            {
+                if (applied)
+                    mode = appliedMode;
+                return false;
+            }
+            var pose = new Pose(driven.position, driven.rotation);
+            if (!SvoControllerBinding.Valid(pose))
+            {
+                if (applied)
+                    mode = appliedMode;
+                return false;
+            }
             bool notify = applied && requested != appliedMode;
-            if (!spawn.IsCaptured && active != null && active.IsInitialized) spawn.Capture(active);
+            if (active != null && active.IsInitialized && !HasSpawn)
+                spawn.Capture(active);
 
+            if (switching)
+            {
+                var destination = (SvoMotionController)next;
+                destination.SetPaused(paused);
+                destination.ClearInput();
+                if (!destination.TryEnterMode(pose, driven))
+                {
+                    mode = appliedMode;
+                    return false;
+                }
+            }
             CancelNavigation();
             if (active != null)
             {
                 active.ClearInput();
-                if (active is Behaviour old) old.enabled = false;
+                if (active is Behaviour old)
+                    old.enabled = false;
             }
-            if (walk != null) { walk.enabled = requested == SvoRoamingMode.Walk; walk.ClearInput(); walk.SetPaused(paused); }
-            if (fly != null) { fly.enabled = requested == SvoRoamingMode.Fly; fly.ClearInput(); fly.SetPaused(paused); }
-            if (clickToMove != null) clickToMove.enabled = requested == SvoRoamingMode.Walk;
-            if (clickToFly != null) clickToFly.enabled = requested == SvoRoamingMode.Fly;
+            if (walk != null)
+            {
+                walk.enabled = requested == SvoRoamingMode.Walk;
+                walk.ClearInput();
+                walk.SetPaused(paused);
+            }
+            if (fly != null)
+            {
+                fly.enabled = requested == SvoRoamingMode.Fly;
+                fly.ClearInput();
+                fly.SetPaused(paused);
+            }
+            if (clickNavigation != null)
+                clickNavigation.SetController((ISvoNavigationController)next);
             active = next;
             navigation = nextNavigation;
-            appliedMode = requested; applied = true;
+            appliedMode = requested;
+            applied = true;
             if (switching)
             {
-                if (requested == SvoRoamingMode.Fly) fly.EnterMode(pose); else walk.EnterMode(pose);
+                ((SvoMotionController)next).CommitModePose(driven);
             }
-            if (notify) ModeChanged?.Invoke(appliedMode);
+            if (notify)
+                ModeChanged?.Invoke(appliedMode);
             return true;
         }
 
-        /// <summary>Changes locomotion without moving the eye or requesting a cursor lock.</summary>
+        /// <summary>Changes locomotion on the same driven object without requesting a cursor lock.</summary>
         public bool TrySetMode(SvoRoamingMode value)
         {
             mode = value;
             return ApplyRequested();
         }
 
-        /// <summary>Cancels both click sources, including the inactive mode.</summary>
+        /// <summary>Cancels the shared target navigator.</summary>
         public void CancelNavigation()
         {
-            if (clickToMove != null) clickToMove.Cancel();
-            if (clickToFly != null) clickToFly.Cancel();
+            if (navigation is SvoClickNavigation appliedNavigation && appliedNavigation != null)
+                appliedNavigation.Cancel();
         }
 
         /// <summary>Applies UI pause to both modes; repeating the same state does not reset motion.</summary>
         public void SetPaused(bool value)
         {
-            if (paused == value) return;
+            if (paused == value)
+                return;
             paused = value;
 
             CancelNavigation();
-            if (walk != null) walk.SetPaused(value);
-            if (fly != null) fly.SetPaused(value);
+            if (walk != null)
+                walk.SetPaused(value);
+            if (fly != null)
+                fly.SetPaused(value);
         }
 
         /// <summary>Teleports through the active backend. Failure leaves targets and pose unchanged.</summary>
         public bool TryTeleport(Pose pose, bool adjustPosition = true)
         {
-            if (active == null || !SvoControllerBinding.Valid(pose) || !active.TryInitialize()) return false;
-            // Capture before the first POI teleport, even if it precedes the first automatic Tick/LateUpdate.
-            if (!spawn.IsCaptured) spawn.Capture(active);
-            if (!active.TryTeleport(pose, adjustPosition)) return false;
-
+            if (active == null || !SvoControllerBinding.Valid(pose))
+                return false;
+            var controller = active;
+            var driven = controller.DrivenTransform;
+            if (!controller.TryTeleport(pose, adjustPosition))
+                return false;
+            var binding = SvoMotionBinding.Capture(controller);
+            // The controller captured its pre-teleport spawn inside the operation, before event callbacks.
+            if (ReferenceEquals(binding.Driven, driven) && !spawn.Has(binding) &&
+                controller is SvoMotionController motion && motion.TryGetSpawn(out var initial) && controller.TryCaptureMotionFrame(out var mapping, out _))
+                spawn.CapturePose(binding, initial, mapping);
             CancelNavigation();
             return true;
         }
 
-        /// <summary>Replaces the shared, source-relative spawn with the initialized active eye pose.</summary>
+        /// <summary>Replaces the shared, motion-frame-relative spawn with the initialized active eye pose.</summary>
         public bool CaptureSpawn() => active != null && spawn.Capture(active);
 
         /// <summary>Restores the shared spawn in the active mode, preserving UI pause.</summary>
-        public bool TryResetToSpawn(bool adjustPosition = false) => active != null && spawn.TryPose(active.CollisionSource, out var pose) && TryTeleport(pose, adjustPosition);
+        public bool TryResetToSpawn(bool adjustPosition = false) => active != null && spawn.TryPose(SvoMotionBinding.Capture(active), out var pose) && TryTeleport(pose, adjustPosition);
 
         /// <summary>Restores spawn, returning false when unavailable or invalid.</summary>
         public bool ResetToSpawn(bool adjustPosition = false) => TryResetToSpawn(adjustPosition);

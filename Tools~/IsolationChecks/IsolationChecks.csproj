@@ -1,7 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><TargetFramework>netstandard2.1</TargetFramework><EnableDefaultCompileItems>false</EnableDefaultCompileItems><GenerateAssemblyInfo>false</GenerateAssemblyInfo><AssemblyName>SplatCollision.IsolationChecks</AssemblyName></PropertyGroup>
+  <PropertyGroup Condition="'$(LegacyInput)' == 'true'"><DefineConstants>$(DefineConstants);ENABLE_LEGACY_INPUT_MANAGER</DefineConstants></PropertyGroup>
+  <PropertyGroup Condition="'$(NewInput)' == 'true'"><DefineConstants>$(DefineConstants);SPLAT_COLLISION_INPUT_SYSTEM;ENABLE_INPUT_SYSTEM</DefineConstants></PropertyGroup>
+  <PropertyGroup><DefineConstants>$(DefineConstants);$(AdditionalDefines)</DefineConstants></PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../Runtime/Core/*.cs" /><Compile Include="../../Runtime/Unity/*.cs" /><Compile Include="../../Samples~/BasicRoaming/Runtime/*.cs" />
+    <Reference Include="Unity.InputSystem" Condition="'$(NewInput)' == 'true'"><HintPath>$(InputSystemAssembly)</HintPath></Reference>
+    <Compile Include="../../Runtime/Logic/Core/*.cs" /><Compile Include="../../Runtime/Logic/Placement/*.cs" /><Compile Include="../../Runtime/Logic/Composition/*.cs" /><Compile Include="../../Runtime/Unity/Bodies/*.cs" /><Compile Include="../../Runtime/Unity/*.cs" /><Compile Include="../../Samples~/BasicRoaming/Runtime/*.cs" />
+    <Reference Include="UnityEngine.InputLegacyModule" Condition="'$(LegacyInput)' == 'true'"><HintPath>$(UnityManagedDir)/UnityEngine.InputLegacyModule.dll</HintPath></Reference>
+    <Reference Include="UnityEngine.WebGLModule" Condition="'$(WebGLManagedDir)' != ''"><HintPath>$(WebGLManagedDir)/UnityEngine.WebGLModule.dll</HintPath></Reference>
     <Reference Include="UnityEngine.CoreModule"><HintPath>$(UnityManagedDir)/UnityEngine.CoreModule.dll</HintPath></Reference>
     <Reference Include="UnityEngine.JSONSerializeModule"><HintPath>$(UnityManagedDir)/UnityEngine.JSONSerializeModule.dll</HintPath></Reference>
     <Reference Include="UnityEngine.UnityWebRequestModule"><HintPath>$(UnityManagedDir)/UnityEngine.UnityWebRequestModule.dll</HintPath></Reference>

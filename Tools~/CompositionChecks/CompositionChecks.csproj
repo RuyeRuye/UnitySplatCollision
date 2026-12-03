@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <SourceLayer Condition="'$(SourceLayer)' == ''">All</SourceLayer>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Runtime/Logic/Core/*.cs" />
+    <Compile Include="../../Runtime/Logic/Placement/*.cs" Condition="'$(SourceLayer)' != 'CoreOnly'" />
+    <Compile Include="../../Runtime/Logic/Composition/*.cs" Condition="'$(SourceLayer)' == 'All'" />
+    <Compile Include="../../Runtime/Unity/Bodies/SplatBodyMotor.cs" Condition="'$(SourceLayer)' == 'All'" />
+  </ItemGroup>
+  <Target Name="ValidateSourceLayer" BeforeTargets="BeforeBuild">
+    <Error Condition="'$(SourceLayer)' != 'CoreOnly' And '$(SourceLayer)' != 'Placement' And '$(SourceLayer)' != 'All'" Text="SourceLayer must be CoreOnly, Placement or All." />
+  </Target>
+</Project>

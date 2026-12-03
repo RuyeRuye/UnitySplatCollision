@@ -79,10 +79,42 @@ namespace SplatCollision.Editor
         {
             var panel = new VisualElement();
             InspectorElement.FillDefaultInspector(panel, serializedObject, this);
-            panel.Add(new HelpBox("Eye Transform is the eye pose, NOT the feet. Walk uses overlap resolution, not CCD. Held means synthetic-floor fallback, not engaged collision.", HelpBoxMessageType.Info));
+            panel.Add(new HelpBox("Driven Transform moves the whole target; leave it empty to drive this GameObject. Its origin is the motor eye, not the feet. Walk uses overlap resolution, not CCD. Held means synthetic-floor fallback, not engaged collision.", HelpBoxMessageType.Info));
             var status = new Label();
             panel.Add(status);
             panel.schedule.Execute(() => { if (target == null) return; var c = (SvoCharacterController)target; status.text = c.IsInitialized ? $"{c.Motor.Engagement} | grounded {c.Motor.Grounded}\n{c.LastError}" : c.LastError ?? "Waiting for Play mode / collision data"; }).Every(250);
+            return panel;
+        }
+    }
+
+    [CustomEditor(typeof(SvoCapsuleShape))]
+    public sealed class SvoCapsuleShapeEditor : UnityEditor.Editor
+    {
+        public override VisualElement CreateInspectorGUI()
+        {
+            var panel = new VisualElement();
+            var sheet = Resources.Load<StyleSheet>("SplatCollision/SvoInspector");
+            if (sheet != null)
+                panel.styleSheets.Add(sheet);
+
+            InspectorElement.FillDefaultInspector(panel, serializedObject, this);
+            panel.Add(new HelpBox("Dimensions are world lengths, independent of Transform scale. Height is the total height including both hemispherical caps.", HelpBoxMessageType.Info));
+            var error = new HelpBox("Radius must be positive and finite. Height must be finite and at least twice the radius. Invalid dimensions are rejected at runtime; values are not changed automatically.", HelpBoxMessageType.Error) { name = "capsuleDimensionsError" };
+            panel.Add(error);
+            var radius = serializedObject.FindProperty("radius");
+            var height = serializedObject.FindProperty("height");
+
+            void Refresh()
+            {
+                float r = radius.floatValue, h = height.floatValue;
+                bool valid = !float.IsNaN(r) && !float.IsInfinity(r) && r > 0 &&
+                    !float.IsNaN(h) && !float.IsInfinity(h) && h >= 2 * (double)r;
+                error.EnableInClassList("svo-hidden", valid);
+            }
+
+            Refresh();
+            panel.TrackPropertyValue(radius, _ => Refresh());
+            panel.TrackPropertyValue(height, _ => Refresh());
             return panel;
         }
     }

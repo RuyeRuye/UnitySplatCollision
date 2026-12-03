@@ -34,14 +34,14 @@ namespace SplatCollision.Validation
                 Require(source.CheckSphere(hit.Point+Vector3.up*.05f,.1f),"Sphere overlap missed");
                 Require(source.CheckCapsule(hit.Point+Vector3.up*.7f,1.5f,.2f),"Total-height capsule overlap missed");
                 var actor=new GameObject("Smoke eye"); var controller=actor.AddComponent<SvoCharacterController>(); controller.UpdateAutomatically=false;
-                actor.transform.position=new Vector3(2,4,0); controller.Configure(source); Require(controller.Tick(0),"Character initialization failed");
+                actor.transform.position=new Vector3(2,4,0); controller.Configure(); Require(controller.Tick(0),"Character initialization failed");
                 for(int i=0;i<120;i++)controller.Tick(1f/60);
                 Require(controller.Motor.Engagement==SvoCollisionEngagement.Engaged&&controller.Motor.Grounded,"Real-data character did not engage");
                 controller.SetJumpHeld(true); controller.Tick(1f/60); Require(controller.Motor.Velocity.Y>0,"Jump did not launch"); controller.SetJumpHeld(false);
                 for(int i=0;i<180;i++) { controller.SetMoveInput(new Vector2(.1f,1)); controller.Tick(1f/60); }
                 Require(controller.Motor.Position.IsFinite,"Non-finite walking state");
                 var flight=actor.AddComponent<SvoFlyController>();flight.UpdateAutomatically=false;flight.AdjustSpawn=false;controller.enabled=false;
-                flight.Configure(source);Require(flight.Tick(0),"Fly initialization failed");
+                flight.Configure();Require(flight.Tick(0),"Fly initialization failed");
                 var beforeFlight=actor.transform.position;flight.SetMoveInput(Vector3.up);flight.Tick(.1f);
                 Require(actor.transform.position.y>beforeFlight.y,"Three-dimensional flight did not move up");flight.SetPaused(true);
                 var workspace=new SvoPlacementContext();

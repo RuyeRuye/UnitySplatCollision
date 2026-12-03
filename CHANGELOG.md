@@ -1,5 +1,52 @@
 # Changelog
 
+## 0.3.0 - 2026-12-03
+
+### Breaking changes
+
+- SplatBody no longer requires/adds a Sphere. Assign one shape explicitly; only a unique local shape is inferred on creation/Reset.
+- SvoPlayerInput replaces concrete character/fly fields with one generic controller target; Roaming remains the active-target selector. Register custom per-target handlers through RegisterHandler<T>.
+
+- Replace SvoClickToMove / SvoClickToFly with one SvoClickNavigation. Bind a MonoBehaviour implementing ISvoNavigationController; Walk/Fly supply ISvoNavigationSteering strategies. Roaming.Configure now accepts one shared navigator. Rebind existing serialized navigation fields; no compatibility components remain.
+
+- Replace controller CollisionSource / Configure(SvoCollider, ...) with independent SvoMotionFrame / Configure(frame, drivenTransform) and explicit motion shapes. Spawn follows the motion frame (world space without one), not a representative collision source. No Legacy path or compatibility overloads.
+- Rename `EyeTransform` to `DrivenTransform`. The optional output defaults to the component host; controllers no longer search for child cameras. `Configure` uses the named parameter `drivenTransform`.
+- Stage the destination before switching Walk/Fly; an unavailable mode or a different driven object rejects the switch and retains the previous mode, pose and navigation.
+
+### Added
+
+- Unity component conversions and world Ray/Sphere/Capsule query conveniences, including an internally scoped one-shot ray query. Preserve numerical hit/status contracts; no parallel wrapper hierarchy.
+- Public query XML contracts for world units, constructor parameters, completeness, normals and mandatory pooled-scope disposal; explicit zero-filter versus All guidance.
+- Explicit Motion Frame/motion-anchor clearing and rebinding recovery, old spawn/input/target invalidation, and tilted-frame regressions. Empty or Editor-null motion references use world-based coordinates without serialized binding-history flags. Environment SvoCollider Roots retain their separate explicit world-space rebind rule.
+
+- New and legacy input in the same SvoPlayerInput: Both prefers the new backend once. Shared cursor/focus/UI state and command injection; old mode requires no Input System package. Add backend-selection/mapping tests and real-module compilation variants.
+- Shape-owned sphere/capsule wire geometry with query-free Editor pose adapters for Walk/Fly/Body, including mapped Up and eye-to-body offset before initialization.
+
+- Multi-provider environment queries: automatic SVO registration, object-free lazy SplatCollisionManager, scoped snapshots, filtering, explicit completion/capability states, source-bound deferred normals and residual/tolerance evidence.
+- SvoCapsuleShape / SvoSphereShape for built-in Walk/Fly; SplatBodyMotor / SplatBody for limited linear gravity, contact-constrained sliding and kinematic movement. No full Rigidbody or body-pair dynamics.
+- Separate optional Unity Physics Extension with selected-PhysicsScene queries against supported primitive/convex colliders.
+- Provider/residual, body, directory dependency, lifecycle and native-backend tests; standalone numerical/allocation and no-PhysX compilation checks.
+
+### Fixed
+
+- Walk/Fly and click picking use the effective driven GameObject as owner. The optional native backend excludes that object and descendants, not its ancestors or a detached Controller host. SVO source/hit identity is unchanged.
+- Failed Body teleports clear queued kinematic movement, velocity and interpolation tracking for invalid coordinates, unavailable environments and query failure, without moving the committed pose or issuing cleanup queries.
+- Capsule Inspector reports invalid radius/total height without clamping; equality at the diameter is valid. Runtime rejection remains in place.
+
+### Changed and retained
+
+- Runtime/Logic and Runtime/Unity are parallel assembly folders. Core, Placement and Composition share the engine-free SplatCollision.Core assembly; SplatBody belongs to SplatCollision.Unity. Algorithm contents, packed assets and moved-file GUIDs are preserved.
+- Controller initialization, Tick, teleport, reset and mode entry use complete operation scopes; failure cleanup does not issue more queries. Reuse Context within an operation while retaining thread protection.
+- Walk remains Viewer-style Held/Engaged roaming, not a standard KCC. No exact CCD, multi-source union exit, pathfinding or arbitrary-shape motor is added. Per-source Placement remains separate from combined movement.
+- Reorganize bilingual base/extension READMEs around installation, minimal use and runtime contracts, followed by physics, coordinates, Placement, loading and developer checks. Update sample bindings and package-relative tool commands; implementation details remain in PORTING.
+
+### Upgrade notes
+
+- Keep SvoCollider assets/Roots on environment objects. Remove controller CollisionSource bindings; configure an optional SvoMotionFrame independently. Add/rebind SvoCapsuleShape for existing Walk components and SvoSphereShape for Fly; set eye height on Walk and dimensions on the shape.
+- Serialized `eyeTransform` references migrate to `Driven Transform`. If the old reference was a child Camera but the whole rig should move, assign the rig root instead. Keep the Camera assignment in input/navigation. Rename programmatic `EyeTransform` access, custom interface implementations and `eye:` named arguments.
+- Existing spawn coordinates must be captured for the intended driven object and motion frame. Business targets default to world space; explicit/picked anchors retain their source identity. Removed navigation components and their bindings still require manual migration.
+- Reference SplatCollision.Core and/or SplatCollision.Unity. Remove provisional 0.3 work-in-progress Composition/Dynamics/SimpleBody assembly references if present; Body types are SplatBodyMotor / SplatBody in Unity, with no aliases. See the [runtime API](README.md#runtime-api) for current usage and capability boundaries.
+
 ## 0.2.0 - 2026-11-26
 
 ### Breaking changes

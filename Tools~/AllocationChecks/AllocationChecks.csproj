@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="../../Runtime/Logic/Core/*.cs" /><Compile Include="../../Runtime/Logic/Placement/*.cs" />
+    <Compile Include="../../Runtime/Logic/Composition/*.cs" />
+    <Compile Include="../../Runtime/Unity/Bodies/SplatBodyMotor.cs" />
+  </ItemGroup>
+</Project>

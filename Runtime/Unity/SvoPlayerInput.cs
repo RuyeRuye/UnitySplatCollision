@@ -1,7 +1,6 @@
-#if SPLAT_COLLISION_INPUT_SYSTEM && ENABLE_INPUT_SYSTEM
 using System;
+using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.InputSystem;
 
 namespace SplatCollision
 {
@@ -15,21 +14,33 @@ namespace SplatCollision
         FirstPerson,
     }
 
-    /// <summary>Optional Input System adapter for Browse/FirstPerson and active Walk/Fly input.</summary>
+    /// <summary>New/legacy input adapter for Browse/FirstPerson and active Walk/Fly input.</summary>
     [DisallowMultipleComponent, DefaultExecutionOrder(-100)]
-    public sealed class SvoPlayerInput : MonoBehaviour
+    public sealed partial class SvoPlayerInput : MonoBehaviour
     {
-        [SerializeField] SvoCharacterController character;
-        [SerializeField] SvoClickToMove clickToMove;
-        [SerializeField] SvoFlyController fly;
-        [SerializeField] SvoClickToFly clickToFly;
+        [SerializeField, Tooltip("Standalone ISvoRoamingController target; ignored while Roaming is assigned.")]
+        MonoBehaviour controller;
+        [SerializeField] SvoClickNavigation clickNavigation;
         [SerializeField] SvoRoamingController roaming;
+        readonly Dictionary<Type, Func<ISvoRoamingController, ISvoPlayerInputHandler>> handlers =
+            new Dictionary<Type, Func<ISvoRoamingController, ISvoPlayerInputHandler>>();
+        ISvoRoamingController bound;
+        MonoBehaviour boundComponent;
+        ISvoPlayerInputHandler handler;
 
-        bool Flying => roaming != null ? roaming.Mode == SvoRoamingMode.Fly : fly != null && fly.isActiveAndEnabled;
+        ISvoRoamingController Active
+        {
+            get
+            {
+                var target = roaming != null ? roaming.ActiveController : controller as ISvoRoamingController;
+                return target is MonoBehaviour component && component != null && component.isActiveAndEnabled ? target : null;
+            }
+        }
 
-        ISvoRoamingController Active => roaming != null ? roaming.ActiveController : Flying ? (ISvoRoamingController)fly : character;
+        /// <summary>Binding diagnostic. Custom targets require an explicitly registered handler.</summary>
+        public string LastError { get; private set; }
 
-        ISvoNavigation Navigation => roaming != null ? roaming.ActiveNavigation : Flying ? (ISvoNavigation)clickToFly : clickToMove;
+        ISvoNavigation Navigation => roaming != null ? roaming.ActiveNavigation : clickNavigation;
 
         [SerializeField] Camera viewCamera;
         [SerializeField] SvoInteractionMode mode = SvoInteractionMode.Browse;
@@ -45,35 +56,64 @@ namespace SplatCollision
         public SvoInteractionMode Mode => mode;
 
         /// <summary>Binds source and scene collaborators; resets input/lifecycle state for the next update.</summary>
-        public void Configure(SvoCharacterController controller, SvoClickToMove click, Camera camera)
+        public void Configure(ISvoRoamingController target, SvoClickNavigation click, Camera camera)
         {
-            character = controller;
-            clickToMove = click;
+            if (target != null && !(target is MonoBehaviour))
+                throw new ArgumentException("Input targets must be MonoBehaviour components.", nameof(target));
+            ResetInput();
+            ReleaseBinding();
+            controller = target as MonoBehaviour;
+            clickNavigation = click;
             viewCamera = camera;
 
             FillMissingReferences();
         }
 
-        void Reset() => FillMissingReferences();
+        /// <summary>Registers an exact controller type on this adapter, not globally. Resolved only when binding.</summary>
+        /// <remarks>Replacing a registration clears the old handler. No reflection discovery or input broadcast is performed.</remarks>
+        public void RegisterHandler<T>(Func<T, ISvoPlayerInputHandler> factory) where T : MonoBehaviour, ISvoRoamingController
+        {
+            if (factory == null)
+                throw new ArgumentNullException(nameof(factory));
 
-        void OnValidate() => FillMissingReferences();
+            handlers[typeof(T)] = target => factory((T)target);
+            ReleaseBinding();
+        }
+
+        void Reset()
+        {
+            MonoBehaviour candidate = null;
+            foreach (var component in GetComponents<MonoBehaviour>())
+            {
+                if (!(component is ISvoRoamingController))
+                    continue;
+                if (candidate != null)
+                {
+                    candidate = null;
+                    break;
+                }
+                candidate = component;
+            }
+            controller = candidate;
+            FillMissingReferences();
+        }
 
         void FillMissingReferences()
         {
-            if (character == null) character = GetComponent<SvoCharacterController>();
-            if (fly == null) fly = GetComponent<SvoFlyController>();
-            if (clickToMove == null) clickToMove = GetComponent<SvoClickToMove>();
-            if (clickToFly == null) clickToFly = GetComponent<SvoClickToFly>();
-            if (roaming == null) roaming = GetComponent<SvoRoamingController>();
-            var eye = roaming != null ? roaming.EyeTransform : character != null ? character.EyeTransform : fly != null ? fly.EyeTransform : null;
-            if (viewCamera == null && eye != null) viewCamera = eye.GetComponent<Camera>();
+            if (clickNavigation == null)
+                clickNavigation = GetComponent<SvoClickNavigation>();
+            if (roaming == null)
+                roaming = GetComponent<SvoRoamingController>();
+            var driven = Active?.DrivenTransform;
+            if (viewCamera == null && driven != null)
+                viewCamera = driven.GetComponent<Camera>();
         }
 
         void OnEnable()
         {
             FillMissingReferences();
-#if UNITY_WEBGL && !UNITY_EDITOR
-            UnityEngine.WebGLInput.stickyCursorLock=false;
+#if UNITY_WEBGL && !UNITY_EDITOR && ((SPLAT_COLLISION_INPUT_SYSTEM && ENABLE_INPUT_SYSTEM) || ENABLE_LEGACY_INPUT_MANAGER)
+            UnityEngine.WebGLInput.stickyCursorLock = false;
 #endif
             if (mode == SvoInteractionMode.FirstPerson)
                 pendingLock = true;
@@ -82,6 +122,7 @@ namespace SplatCollision
         void OnDisable()
         {
             ResetInput();
+            ReleaseBinding();
             UnlockCursor();
         }
 
@@ -151,26 +192,43 @@ namespace SplatCollision
             pendingLock = false;
         }
 
+        void ReleaseBinding()
+        {
+            if (boundComponent != null)
+                handler?.Clear();
+            handler = null;
+            bound = null;
+            boundComponent = null;
+        }
+
+        void RefreshBinding()
+        {
+            var target = Active;
+            if (ReferenceEquals(bound, target) && (target == null || boundComponent != null))
+                return;
+
+            ReleaseBinding();
+            LastError = null;
+            bound = target;
+            boundComponent = target as MonoBehaviour;
+            if (boundComponent == null)
+                return;
+            if (handlers.TryGetValue(target.GetType(), out var factory))
+                handler = factory(target);
+            else if (target is SvoCharacterController walk)
+                handler = new SvoWalkPlayerInputHandler(walk);
+            else if (target is SvoFlyController fly)
+                handler = new SvoFlyPlayerInputHandler(fly);
+            if (handler == null)
+                LastError = "No player input handler for " + target.GetType().Name + ". RegisterHandler<T> explicitly.";
+        }
+
         void ResetInput()
         {
             tracking = dragged = pendingLock = false;
-            if (roaming != null)
-            {
-                var active = roaming.ActiveController;
-                active?.ClearInput();
-                active?.SetInputSpeedMultiplier(1);
-                return;
-            }
-            if (fly != null)
-            {
-                fly.ClearInput();
-                fly.SetInputSpeedMultiplier(1);
-            }
-            if (character != null)
-            {
-                character.ClearInput();
-                character.SetInputSpeedMultiplier(1);
-            }
+            RefreshBinding();
+            if (boundComponent != null)
+                handler?.Clear();
         }
 
         void Pause(bool value)
@@ -178,12 +236,7 @@ namespace SplatCollision
             if (roaming != null)
                 roaming.SetPaused(value);
             else
-            {
-                if (character != null)
-                    character.SetPaused(value);
-                if (fly != null)
-                    fly.SetPaused(value);
-            }
+                Active?.SetPaused(value);
         }
 
         void CancelNavigation()
@@ -193,26 +246,25 @@ namespace SplatCollision
                 roaming.CancelNavigation();
                 return;
             }
-            if (clickToMove != null)
-                clickToMove.Cancel();
-            if (clickToFly != null)
-                clickToFly.Cancel();
+            if (clickNavigation != null)
+                clickNavigation.Cancel();
         }
 
         void ClearMovement()
         {
-            if (roaming != null)
-            {
-                roaming.ActiveController?.ClearInput();
-                return;
-            }
-            if (character != null)
-                character.ClearInput();
-            if (fly != null)
-                fly.ClearInput();
+            RefreshBinding();
+            if (boundComponent != null)
+                handler?.Clear();
         }
 
-        void Look(Vector2 value) => Active?.AddLookDelta(value);
+        internal void ApplyMovement(in SvoPlayerInputState input)
+        {
+            RefreshBinding();
+            if (boundComponent != null && !bound.IsPaused && !suspended)
+                handler?.ApplyMovement(input);
+        }
+
+        void Look(Vector2 value) => handler?.ApplyLook(value);
 
         void OnApplicationFocus(bool focused)
         {
@@ -225,16 +277,16 @@ namespace SplatCollision
 
         void Update()
         {
+            RefreshBinding();
             var active = Active;
-            if (active == null || suspended || !Application.isFocused)
+            if (active == null || handler == null || active.IsPaused || suspended || !Application.isFocused)
             {
                 ResetInput();
                 return;
             }
             bool blocked = IsPointerBlocked?.Invoke() ?? false;
-            var keyboard = Keyboard.current;
-            var mouse = Mouse.current;
-            if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
+            var input = ReadInput();
+            if (input.Escape)
             {
                 SetMode(SvoInteractionMode.Browse);
                 return;
@@ -249,52 +301,37 @@ namespace SplatCollision
             if (mode == SvoInteractionMode.FirstPerson && Cursor.lockState != CursorLockMode.Locked)
             {
                 ClearMovement();
-                if (!blocked && mouse != null && mouse.leftButton.wasPressedThisFrame)
+                if (!blocked && input.HasPointer && input.Pressed)
                     RequestLock();
                 if (pendingLock && Time.unscaledTime - unlockedAt >= 1.5f)
                     RequestLock();
                 return;
             }
-            Vector2 axes = Vector2.zero;
-            bool jump = false;
-            float vertical = 0, speed = 1;
-            if (keyboard != null)
+            ApplyMovement(new SvoPlayerInputState(input.Move, input.Vertical, input.Jump, input.Fast, input.Slow));
+            if (!input.HasPointer)
             {
-                axes.x = (keyboard.dKey.isPressed || keyboard.rightArrowKey.isPressed ? 1 : 0) - (keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed ? 1 : 0);
-                axes.y = (keyboard.wKey.isPressed || keyboard.upArrowKey.isPressed ? 1 : 0) - (keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed ? 1 : 0);
-                jump = keyboard.spaceKey.isPressed;
-                vertical = (keyboard.eKey.isPressed ? 1 : 0) - (keyboard.qKey.isPressed ? 1 : 0);
-                speed = keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed ? (Flying ? 4 : 2) : keyboard.leftCtrlKey.isPressed || keyboard.rightCtrlKey.isPressed ? (Flying ? .25f : .5f) : 1;
-            }
-            if (active is SvoFlyController flying)
-                flying.SetMoveInput(new Vector3(axes.x, vertical, axes.y));
-            else if (active is SvoCharacterController walking)
-            {
-                walking.SetMoveInput(axes);
-                walking.SetJumpHeld(jump);
-            }
-            active.SetInputSpeedMultiplier(speed);
-            if (mouse == null)
+                tracking = dragged = false;
                 return;
-            Vector2 position = mouse.position.ReadValue(), delta = mouse.delta.ReadValue();
+            }
+            Vector2 position = input.Pointer, delta = input.Look;
             if (mode == SvoInteractionMode.FirstPerson)
             {
                 Look(new Vector2(delta.x, delta.y * (invertY ? -1 : 1)) * .5f);
                 return;
             }
-            if (mouse.leftButton.wasPressedThisFrame)
+            if (input.Pressed)
             {
                 tracking = !blocked;
                 dragged = false;
                 pressPosition = position;
             }
-            if (tracking && mouse.leftButton.isPressed)
+            if (tracking && input.Held)
             {
                 dragged |= (position - pressPosition).sqrMagnitude > 16;
                 if (dragged)
                     Look(new Vector2(delta.x, delta.y * (invertY ? -1 : 1)) * .5f);
             }
-            if (mouse.leftButton.wasReleasedThisFrame)
+            if (input.Released)
             {
                 if (tracking && !dragged && !blocked && viewCamera != null)
                 {
@@ -305,4 +342,3 @@ namespace SplatCollision
         }
     }
 }
-#endif

@@ -1,0 +1,12 @@
+{
+  "version": "1.1",
+  "gridBounds": {
+    "min": [0, 0, 0],
+    "max": [8, 8, 8]
+  },
+  "voxelResolution": 1,
+  "leafSize": 4,
+  "treeDepth": 1,
+  "nodeCount": 9,
+  "leafDataCount": 16
+}

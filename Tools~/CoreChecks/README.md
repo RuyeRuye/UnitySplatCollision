@@ -1,16 +1,16 @@
 # Core checks
 
-Command-line collision, movement and regression checks. Requires .NET 10. Run the commands below from the project root. Unity does not import Tools~.
+Command-line collision, movement and regression checks. Requires .NET 10. Run the commands below from the package directory (the folder containing package.json). Unity does not import Tools~.
 
 ## Commands
 
 ```sh
 # Pinned upstream fixture and scalar differential checks:
-dotnet run -c Release --project Packages/SplatCollision/Tools~/CoreChecks/CoreChecks.csproj -- Packages/SplatCollision/Tests/Fixtures/upstream-1.43.3.json
+dotnet run -c Release --project Tools~/CoreChecks/CoreChecks.csproj -- Tests/Fixtures/upstream-1.43.3.json
 # Public API snapshot and deterministic frame/collision-call traces:
-dotnet run -c Release --project Packages/SplatCollision/Tools~/CoreChecks/CoreChecks.csproj -- Packages/SplatCollision/Tests/Fixtures/upstream-1.43.3.json --capture Temp/core-snapshot
+dotnet run -c Release --project Tools~/CoreChecks/CoreChecks.csproj -- Tests/Fixtures/upstream-1.43.3.json --capture <temporary-output-prefix>
 # Seeded empty/solid/periodic/deep-sparse query and mover workloads:
-dotnet run -c Release --project Packages/SplatCollision/Tools~/CoreChecks/CoreChecks.csproj -- Packages/SplatCollision/Tests/Fixtures/upstream-1.43.3.json --extra-bench
+dotnet run -c Release --project Tools~/CoreChecks/CoreChecks.csproj -- Tests/Fixtures/upstream-1.43.3.json --extra-bench
 ```
 
 `--bench <path-to-real.voxel.json>` additionally measures synthetic-room queries, paired real-data copy/validation and real-data queries. Use matching Release configurations, arguments and warmup conditions for comparisons. Runtime, CPU load and sampling order affect the measurements.

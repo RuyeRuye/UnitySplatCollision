@@ -9,12 +9,20 @@ namespace SplatCollision.Tests
     public sealed class SvoLifecycleTests
     {
         GameObject scene, root, eye;
-        SvoCollider source; SvoCharacterController character; SvoClickToMove click;
+        SvoCollider source; SvoCharacterController character; SvoClickNavigation click;
 
         static SvoCollisionData Floor()
         {
             var m = new SvoMetadata("1.1", default, new SvoVector3(4, 4, 4), 1, 4, 0, 1, 2);
             return SvoCollisionData.FromBytes(m, new byte[] { 0, 0, 0, 0, 15, 0, 15, 0, 15, 0, 15, 0 });
+        }
+
+        static SvoMotionFrame Frame(SvoCollider source)
+        {
+            var frame = source.GetComponent<SvoMotionFrame>();
+            if (frame == null) frame = source.gameObject.AddComponent<SvoMotionFrame>();
+            frame.Configure(source.Root, source.Mapping);
+            return frame;
         }
 
         [SetUp]
@@ -29,8 +37,8 @@ namespace SplatCollision.Tests
             eye.transform.position = new Vector3(1.5f, 3, -1.5f);
             character = eye.AddComponent<SvoCharacterController>();
             character.UpdateAutomatically = false;
-            character.Configure(source);
-            click = eye.AddComponent<SvoClickToMove>();
+            character.Configure(Frame(source));
+            click = eye.AddComponent<SvoClickNavigation>();
             click.Configure(character);
             character.Tick(0);
         }
@@ -87,9 +95,9 @@ namespace SplatCollision.Tests
         }
 
         [UnityTest]
-        public IEnumerator SourceReplacementUnloadAndDisableStopNavigation()
+        public IEnumerator PickedSourceReplacementCancelsOnlyItsTargetAndUnloadStopsMotion()
         {
-            Assert.That(click.TryNavigateTo(new Vector3(3, 1, -3), Vector3.up));
+            Assert.That(click.TryNavigate(new Ray(new Vector3(3, 3, -3), Vector3.down)));
             source.SetData(Floor());
             yield return null;
             Assert.That(click.IsNavigating, Is.False);
@@ -113,7 +121,7 @@ namespace SplatCollision.Tests
             Object.Destroy(root);
             yield return null;
             Assert.That(character.Tick(.1f), Is.False);
-            Assert.That(source.LastError, Does.Contain("Root"));
+            Assert.That(character.LastError, Does.Contain("Root"));
         }
 
         [UnityTest]

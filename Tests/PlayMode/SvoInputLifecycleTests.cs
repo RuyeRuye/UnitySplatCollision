@@ -13,6 +13,49 @@ namespace SplatCollision.Tests
     {
         static void Invoke(SvoPlayerInput input, string method) => typeof(SvoPlayerInput).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic).Invoke(input, null);
 
+        static SvoMotionFrame Frame(SvoCollider source)
+        {
+            var frame = source.GetComponent<SvoMotionFrame>();
+            if (frame == null) frame = source.gameObject.AddComponent<SvoMotionFrame>();
+            frame.Configure(source.Root, source.Mapping);
+            return frame;
+        }
+
+        [Test]
+        public void NewBackendCapturesDeviceStateWithoutDependingOnEditorFocus()
+        {
+            var previousKeyboard = Keyboard.current;
+            var previousMouse = Mouse.current;
+            var keyboard = InputSystem.AddDevice<Keyboard>();
+            var mouse = InputSystem.AddDevice<Mouse>();
+            try
+            {
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.W, Key.D, Key.E, Key.Space, Key.LeftShift, Key.Escape));
+                InputSystem.QueueStateEvent(mouse, new MouseState { position = new Vector2(80, 90), delta = new Vector2(2, -3), buttons = 1 });
+                InputSystem.Update();
+                var input = SvoPlayerInput.ReadInput();
+                Assert.That(input.Move, Is.EqualTo(Vector2.one));
+                Assert.That(input.Vertical, Is.EqualTo(1));
+                Assert.That(input.Jump && input.Fast && input.Escape && input.HasPointer && input.Pressed && input.Held);
+                Assert.That(input.Pointer, Is.EqualTo(new Vector2(80, 90)));
+                Assert.That(input.Look, Is.EqualTo(new Vector2(2, -3)));
+
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                InputSystem.QueueStateEvent(mouse, new MouseState());
+                InputSystem.Update();
+                input = SvoPlayerInput.ReadInput();
+                Assert.That(input.Move, Is.EqualTo(Vector2.zero));
+                Assert.That(input.Released && !input.Held && !input.Jump && !input.Fast);
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(mouse);
+                InputSystem.RemoveDevice(keyboard);
+                if (previousKeyboard != null && previousKeyboard.added) previousKeyboard.MakeCurrent();
+                if (previousMouse != null && previousMouse.added) previousMouse.MakeCurrent();
+            }
+        }
+
         [UnityTest]
         public IEnumerator RemoteCoordinatorOwnsMovementResetAndNavigation()
         {
@@ -25,11 +68,10 @@ namespace SplatCollision.Tests
                 var source = owner.AddComponent<SvoCollider>();
                 source.SetData(SvoCollisionData.TakeOwnership(new SvoMetadata("1.1", default, new SvoVector3(4, 4, 4), 1, 4, 0, 1, 2), new byte[12]));
                 owner.transform.position = new Vector3(2, 2, -2);
-                var walk = owner.AddComponent<SvoCharacterController>(); walk.Configure(source); walk.UpdateAutomatically = false;
-                var fly = owner.AddComponent<SvoFlyController>(); fly.Configure(source); fly.UpdateAutomatically = false;
-                var walkClick = owner.AddComponent<SvoClickToMove>(); walkClick.Configure(walk);
-                var flyClick = owner.AddComponent<SvoClickToFly>(); flyClick.Configure(fly);
-                var modes = owner.AddComponent<SvoRoamingController>(); modes.Configure(walk, fly, walkClick, flyClick);
+                var walk = owner.AddComponent<SvoCharacterController>(); walk.Configure(Frame(source)); walk.UpdateAutomatically = false;
+                var fly = owner.AddComponent<SvoFlyController>(); fly.Configure(Frame(source)); fly.UpdateAutomatically = false;
+                var walkClick = owner.AddComponent<SvoClickNavigation>(); walkClick.Configure(walk);
+                var modes = owner.AddComponent<SvoRoamingController>(); modes.Configure(walk, fly, walkClick);
                 var input = adapter.AddComponent<SvoPlayerInput>();
                 typeof(SvoPlayerInput).GetField("roaming", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(input, modes);
                 InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.W, Key.LeftShift));

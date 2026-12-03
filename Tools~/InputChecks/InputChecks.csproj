@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Backend Condition="'$(Backend)' == ''">Legacy</Backend>
+    <DefineConstants Condition="'$(Backend)' == 'Legacy'">ENABLE_LEGACY_INPUT_MANAGER</DefineConstants>
+    <DefineConstants Condition="'$(Backend)' == 'New'">SPLAT_COLLISION_INPUT_SYSTEM;ENABLE_INPUT_SYSTEM</DefineConstants>
+    <DefineConstants Condition="'$(Backend)' == 'Both'">SPLAT_COLLISION_INPUT_SYSTEM;ENABLE_INPUT_SYSTEM;ENABLE_LEGACY_INPUT_MANAGER</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Runtime/Unity/SvoPlayerInput.Backends.cs" Link="SvoPlayerInput.Backends.cs" />
+  </ItemGroup>
+  <Target Name="ValidateBackend" BeforeTargets="BeforeBuild">
+    <Error Condition="'$(Backend)' != 'Legacy' and '$(Backend)' != 'New' and '$(Backend)' != 'Both' and '$(Backend)' != 'None'" Text="Backend must be Legacy, New, Both or None." />
+  </Target>
+</Project>

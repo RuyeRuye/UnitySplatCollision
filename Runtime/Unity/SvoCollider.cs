@@ -23,7 +23,7 @@ namespace SplatCollision
 
     /// <summary>Main-thread Unity source with transactional loading and explicit root/calibration.</summary>
     [ExecuteAlways, DisallowMultipleComponent]
-    public sealed class SvoCollider : MonoBehaviour
+    public sealed class SvoCollider : MonoBehaviour, ISplatCollisionParticipant
     {
         [SerializeField] SvoCollisionAsset asset;
         [SerializeField, Tooltip("Shared scene frame. Empty uses world space until explicitly configured.")] Transform root;
@@ -39,6 +39,17 @@ namespace SplatCollision
         SvoMappingKey mappingKey;
         SvoMappingSnapshot mappingSnapshot;
         string mappingError;
+        SvoUnitySourceProvider provider;
+        SplatCollisionManager registeredManager;
+
+        public void RegisterCollisionService(SplatCollisionManager manager)
+        {
+            if (!isActiveAndEnabled) return;
+            if (provider == null) provider = new SvoUnitySourceProvider(this);
+            if (!ReferenceEquals(registeredManager, manager)) registeredManager?.Context.Unregister(provider);
+            registeredManager = manager;
+            manager.Context.Register(provider);
+        }
 
         internal static event Action ActiveSourcesChanged;
 
@@ -82,10 +93,13 @@ namespace SplatCollision
             ActiveSourcesChanged?.Invoke();
             if (loadOnEnable && asset != null)
                 LoadAsset(asset);
+            if (Application.IsPlaying(gameObject)) RegisterCollisionService(SplatCollisionManager.Default);
         }
 
         void OnDisable()
         {
+            if (provider != null) registeredManager?.Context.Unregister(provider);
+            registeredManager = null;
             Unload();
             ActiveSourcesChanged?.Invoke();
         }

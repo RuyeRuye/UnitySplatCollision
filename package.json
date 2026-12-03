@@ -1,7 +1,7 @@
 {
   "name": "io.github.ruyeruye.splat-collision",
   "displayName": "Splat Collision",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "unity": "6000.3",
   "author": {
     "name": "Ruye",
@@ -18,7 +18,7 @@
   "samples": [
     {
       "displayName": "Basic Roaming",
-      "description": "Synthetic collision and a runtime roaming bootstrap; no Gaussian renderer required.",
+      "description": "Ready-to-play Walk/Fly scene with a prewired SVO collision asset and its source JSON/BIN; no Gaussian renderer required.",
       "path": "Samples~/BasicRoaming"
     }
   ],

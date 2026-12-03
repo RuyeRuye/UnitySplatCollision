@@ -6,11 +6,14 @@ namespace SplatCollision
     /// <summary>Common Unity lifecycle for different locomotion backends; motor inputs remain mode-specific.</summary>
     public interface ISvoRoamingController
     {
-        /// <summary>Mapped collision source.</summary>
-        SvoCollider CollisionSource { get; }
+        /// <summary>Optional motion anchor; null means explicit world space.</summary>
+        SvoMotionFrame MotionFrame { get; }
 
-        /// <summary>World eye written by this controller.</summary>
-        Transform EyeTransform { get; }
+        /// <summary>Captures motion coordinates independently of every environment provider.</summary>
+        bool TryCaptureMotionFrame(out SvoMappingSnapshot mapping, out string error);
+
+        /// <summary>World pose output and self-exclusion root; its origin is the motor eye. Null if unavailable.</summary>
+        Transform DrivenTransform { get; }
 
         /// <summary>Whether current data and body dimensions have been entered.</summary>
         bool IsInitialized { get; }
@@ -21,7 +24,7 @@ namespace SplatCollision
         /// <summary>Business speed times the live input modifier, excluding per-target speed.</summary>
         float NavigationSpeedScale { get; }
 
-        /// <summary>Whether this source has a captured spawn.</summary>
+        /// <summary>Whether the current driven object and motion frame have a captured spawn.</summary>
         bool HasSpawn { get; }
 
         /// <summary>Successful teleport notification for navigation cancellation.</summary>
@@ -48,7 +51,7 @@ namespace SplatCollision
         /// <summary>Replaces spawn with the current initialized pose.</summary>
         bool CaptureSpawn();
 
-        /// <summary>Restores the captured source-relative spawn; failure does not teleport.</summary>
+        /// <summary>Restores the captured motion-frame-relative spawn; failure does not teleport.</summary>
         bool TryResetToSpawn(bool adjustPosition = false);
     }
 

@@ -1,0 +1,11 @@
+{
+  "name": "SplatCollision.BasicRoaming.Sample",
+  "references": ["SplatCollision.Core", "SplatCollision.Unity", "UnityEngine.UI", "Unity.TextMeshPro", "Unity.InputSystem"],
+  "versionDefines": [
+    {
+      "name": "com.unity.inputsystem",
+      "expression": "1.0.0",
+      "define": "SPLAT_COLLISION_INPUT_SYSTEM"
+    }
+  ]
+}
