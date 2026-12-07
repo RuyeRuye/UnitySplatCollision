@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1 - 2026-12-07
+
+- Add single-finger tap navigation and drag-to-look in Browse for both new and legacy input backends, without mouse lock.
+- Add an optional `ISvoPlayerInputSource` for host controls and a screen-position UI hit test. The Basic Roaming toolbar uses the hit test for mouse and touch; the package does not add a dependency on uGUI or ship a joystick.
+
 ## 0.3.0 - 2026-12-03
 
 ### Breaking changes

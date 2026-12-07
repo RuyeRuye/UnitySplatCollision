@@ -160,7 +160,9 @@ input.Configure(myController, navigation, viewCamera);
 - **目标导航**：SvoPlayerInput 通过 ISvoNavigation 分派，SvoRoamingController.ActiveNavigation 提供当前导航器。SvoClickNavigation 负责拾取、锚点、标记和取消；绑定的 ISvoNavigationController 提供对应模式的 ISvoNavigationSteering。当前是直线目标推进，不提供路径规划。
 - **Web**：与桌面共用 Unity 输入 API，没有自定义 native/JavaScript 输入桥接。输入层唯一的 Web 专用设置是 Unity WebGLInput.stickyCursorLock，用于光标锁定行为；浏览器焦点、指针锁定限制和 Escape 仍需 Web Player 验收。
 
-Browse 默认自由鼠标、左拖视角、短点击导航，WASD/方向键移动、Space 跳跃、Q/E 飞行下降/上升、Shift/Ctrl 调速。FirstPerson 显式锁鼠标并停止指针导航；Esc 回 Browse。宿主通过 IsPointerBlocked 阻止 UI 点击穿透，通过 SetUiMode/ResumeNavigation 暂停/恢复。包不引用 UGUI；Web 模板不要在 Browse 入口另行强制锁鼠标。
+Browse 默认自由鼠标、左拖视角、短点击导航，WASD/方向键移动、Space 跳跃、Q/E 飞行下降/上升、Shift/Ctrl 调速。触摸屏在 Browse 下支持单指拖动视角和轻点导航；FirstPerson 仍是桌面锁鼠标模式，Esc 回 Browse。宿主可绑定 `IsPointerBlockedAt(screenPosition)` 阻止触摸和鼠标点击穿透 UI（已有的 `IsPointerBlocked` 仍支持鼠标）。通过 `SetUiMode` / `ResumeNavigation` 暂停或恢复场景输入。包不引用 uGUI；Web 模板不要在 Browse 入口另行强制锁鼠标。
+
+外部控件通过 `SetMovementSource(ISvoPlayerInputSource)` 接入，传入 `null` 解除绑定。`TryReadMovement` 返回 `true` 时，以 `SvoPlayerInputState` 替代当帧键盘的移动、跳跃、调速或飞行升降状态；返回 `false` 时继续使用键盘。视角和点击仍由输入组件处理。输入源的 `ResetInput` 应丢弃按住状态及未消费的按键，避免焦点丢失、UI 暂停或控制器切换后继续执行旧输入。
 
 ### 导航、模式与出生点
 

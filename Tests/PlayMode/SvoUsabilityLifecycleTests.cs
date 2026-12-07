@@ -174,6 +174,60 @@ namespace SplatCollision.Tests
             input.enabled = false;
         }
 
+        sealed class MovementSource : ISvoPlayerInputSource
+        {
+            internal bool Active;
+            internal int Resets;
+            internal SvoPlayerInputState Input;
+
+            public bool TryReadMovement(out SvoPlayerInputState input)
+            {
+                input = Input;
+                return Active;
+            }
+
+            public void ResetInput()
+            {
+                Active = false;
+                Resets++;
+            }
+        }
+
+        [Test]
+        public void ExternalMovementOverridesWholeFrameAndClearsOnLifecycleChanges()
+        {
+            var input = environment.AddComponent<SvoPlayerInput>();
+            var first = actor.AddComponent<NavigationProbeController>();
+            var second = frameObject.AddComponent<NavigationProbeController>();
+            input.Configure(first, null, null);
+            var source = new MovementSource();
+            input.SetMovementSource(source);
+            var keyboard = new SvoPlayerInput.InputFrame { Move = Vector2.up, Jump = true, Slow = true };
+            Assert.That(input.ReadMovement(keyboard).Move, Is.EqualTo(Vector2.up));
+
+            source.Active = true;
+            source.Input = new SvoPlayerInputState(Vector2.right, fast: true);
+            var chosen = input.ReadMovement(keyboard);
+            Assert.That(chosen.Move, Is.EqualTo(Vector2.right));
+            Assert.That(chosen.Fast && !chosen.Slow && !chosen.JumpHeld);
+
+            source.Input = new SvoPlayerInputState(new Vector2(float.NaN, 0));
+            Assert.That(input.ReadMovement(keyboard).Move, Is.EqualTo(Vector2.up));
+            input.SetUiMode(true);
+            Assert.That(source.Active, Is.False);
+            input.ResumeNavigation();
+            source.Active = true;
+            input.SendMessage("OnApplicationFocus", false);
+            Assert.That(source.Active, Is.False);
+            source.Active = true;
+            input.Configure(second, null, null);
+            Assert.That(source.Active, Is.False);
+            source.Active = true;
+            input.SetMovementSource(null);
+            Assert.That(source.Active, Is.False);
+            Assert.That(source.Resets, Is.GreaterThanOrEqualTo(5));
+        }
+
         [Test]
         public void MissingHandlerIsDiagnosedAndDefaultWalkFlyHandlersPreserveSemantics()
         {

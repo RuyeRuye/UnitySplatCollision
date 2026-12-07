@@ -56,6 +56,38 @@ namespace SplatCollision.Tests
             }
         }
 
+        [Test]
+        public void NewBackendTracksQueuedTouchAndReleasesCancelledContact()
+        {
+            var owner = new GameObject("touch input probe");
+            var device = InputSystem.AddDevice<Touchscreen>();
+            try
+            {
+                var input = owner.AddComponent<SvoPlayerInput>();
+                int starts = 0;
+                input.IsPointerBlockedAt = position =>
+                {
+                    Assert.That(position, Is.EqualTo(new Vector2(100, 200)));
+                    starts++;
+                    return false;
+                };
+
+                foreach (var phase in new[] { UnityEngine.InputSystem.TouchPhase.Began, UnityEngine.InputSystem.TouchPhase.Canceled,
+                    UnityEngine.InputSystem.TouchPhase.Began })
+                {
+                    InputSystem.QueueStateEvent(device, new TouchState { touchId = 42, phase = phase, position = new Vector2(100, 200) });
+                    InputSystem.Update();
+                    Assert.That(input.ProcessTouches(), Is.True);
+                }
+                Assert.That(starts, Is.EqualTo(2));
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(device);
+                Object.DestroyImmediate(owner);
+            }
+        }
+
         [UnityTest]
         public IEnumerator RemoteCoordinatorOwnsMovementResetAndNavigation()
         {

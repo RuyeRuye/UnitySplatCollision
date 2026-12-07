@@ -156,6 +156,57 @@ namespace SplatCollision.Tests
             finally { context.Unregister(probe); }
         }
 
+        [TestCase("tap", true)]
+        [TestCase("dragBack", false)]
+        [TestCase("cancelled", false)]
+        [TestCase("longPress", false)]
+        [TestCase("uiStart", false)]
+        [TestCase("uiEnd", false)]
+        [TestCase("differentFinger", false)]
+        public void SceneTouchOnlyPicksForAnUnblockedShortTap(string gesture, bool navigates)
+        {
+            var camera = owner.AddComponent<Camera>();
+            camera.enabled = false;
+            var input = owner.AddComponent<SvoPlayerInput>();
+            var handler = new LookProbe();
+            input.Configure(controller, navigation, camera);
+            input.RegisterHandler<NavigationProbeController>(_ => handler);
+            input.ApplyMovement(default);
+            input.IsPointerBlockedAt = point => point.x < 0;
+
+            var context = SplatCollisionManager.Default.Context;
+            var collision = new PickProbe { ExpectedOwner = owner };
+            context.Register(collision);
+            try
+            {
+                var start = gesture == "uiStart" ? new Vector2(-1, 0) : Vector2.zero;
+                var end = gesture == "uiEnd" ? new Vector2(-1, 0) : Vector2.zero;
+                input.ProcessTouch(10, start, true, false, false, 0, 1000);
+                if (gesture == "tap")
+                    input.ProcessTouch(20, Vector2.one * 100, false, false, false, .05f, 1000);
+                if (gesture == "dragBack")
+                    input.ProcessTouch(10, Vector2.right * 100, false, false, false, .05f, 1000);
+                input.ProcessTouch(gesture == "differentFinger" ? 20 : 10, end, false,
+                    gesture != "cancelled", gesture == "cancelled", gesture == "longPress" ? 1 : .1f, 1000);
+
+                Assert.That(navigation.IsNavigating, Is.EqualTo(navigates));
+                Assert.That(collision.Rays, Is.EqualTo(navigates ? 2 : 0));
+                Assert.That(handler.LookCalls, Is.EqualTo(gesture == "dragBack" ? 2 : 0));
+            }
+            finally { context.Unregister(collision); }
+        }
+
+        sealed class LookProbe : ISvoPlayerInputHandler
+        {
+            internal int LookCalls;
+
+            public void ApplyMovement(in SvoPlayerInputState input) { }
+
+            public void ApplyLook(Vector2 degrees) => LookCalls++;
+
+            public void Clear() { }
+        }
+
         sealed class PickProbe : CollisionProviderSnapshot, ICollisionProvider
         {
             internal object ExpectedOwner;

@@ -1,9 +1,6 @@
 using System;
 using UnityEngine;
 using UnityEngine.EventSystems;
-#if SPLAT_COLLISION_INPUT_SYSTEM && ENABLE_INPUT_SYSTEM
-using UnityEngine.InputSystem;
-#endif
 
 namespace SplatCollision.Samples
 {
@@ -21,7 +18,7 @@ namespace SplatCollision.Samples
         [SerializeField] BaseInputModule legacyInput;
         [SerializeField] BaseInputModule newInput;
         readonly SvoPlacementContext placement = new SvoPlacementContext();
-        Func<bool> previousPointerBlock;
+        Func<Vector2, bool> previousPointerBlock;
 
         void Awake()
         {
@@ -40,8 +37,8 @@ namespace SplatCollision.Samples
 
         void OnEnable()
         {
-            previousPointerBlock = playerInput.IsPointerBlocked;
-            playerInput.IsPointerBlocked = IsPointerBlocked;
+            previousPointerBlock = playerInput.IsPointerBlockedAt;
+            playerInput.IsPointerBlockedAt = IsPointerBlocked;
             roaming.ModeChanged += UpdateModeLabel;
             UpdateModeLabel(roaming.Mode);
         }
@@ -49,23 +46,14 @@ namespace SplatCollision.Samples
         void OnDisable()
         {
             if (roaming != null) roaming.ModeChanged -= UpdateModeLabel;
-            if (playerInput != null && playerInput.IsPointerBlocked == IsPointerBlocked)
-                playerInput.IsPointerBlocked = previousPointerBlock;
+            if (playerInput != null && playerInput.IsPointerBlockedAt == IsPointerBlocked)
+                playerInput.IsPointerBlockedAt = previousPointerBlock;
             previousPointerBlock = null;
         }
 
-        bool IsPointerBlocked()
-        {
-            if (previousPointerBlock?.Invoke() == true) return true;
-            if (panel == null || !panel.gameObject.activeInHierarchy) return false;
-#if SPLAT_COLLISION_INPUT_SYSTEM && ENABLE_INPUT_SYSTEM
-            return Mouse.current != null && RectTransformUtility.RectangleContainsScreenPoint(panel, Mouse.current.position.ReadValue());
-#elif ENABLE_LEGACY_INPUT_MANAGER
-            return Input.mousePresent && RectTransformUtility.RectangleContainsScreenPoint(panel, Input.mousePosition);
-#else
-            return false;
-#endif
-        }
+        bool IsPointerBlocked(Vector2 position) =>
+            previousPointerBlock?.Invoke(position) == true ||
+            (panel != null && panel.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(panel, position));
 
         void UpdateModeLabel(SvoRoamingMode mode) =>
             modeLabel.text = mode == SvoRoamingMode.Walk ? "Walk: switch to Fly" : "Fly: switch to Walk";

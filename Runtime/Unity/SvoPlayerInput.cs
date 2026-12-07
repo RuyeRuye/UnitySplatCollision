@@ -46,11 +46,28 @@ namespace SplatCollision
         [SerializeField] SvoInteractionMode mode = SvoInteractionMode.Browse;
         [SerializeField] bool invertY;
         Vector2 pressPosition;
-        bool tracking, dragged, suspended, ownsCursor, pendingLock;
+        bool tracking, dragged, suspended, ownsCursor, pendingLock, applicationPaused;
         float unlockedAt = -10;
 
-        /// <summary>Host UI callback to suppress pointer navigation; package has no UI dependency.</summary>
+        ISvoPlayerInputSource movementSource;
+
+        /// <summary>Legacy host UI callback for the mouse pointer.</summary>
         public Func<bool> IsPointerBlocked;
+
+        /// <summary>Host UI hit test at a Unity screen position for mouse and touch.</summary>
+        public Func<Vector2, bool> IsPointerBlockedAt;
+
+        /// <summary>Assigns one optional movement source; null restores keyboard-only movement.</summary>
+        public void SetMovementSource(ISvoPlayerInputSource source)
+        {
+            if (ReferenceEquals(movementSource, source))
+                return;
+
+            movementSource?.ResetInput();
+            movementSource = source;
+            movementSource?.ResetInput();
+            ClearMovement();
+        }
 
         /// <summary>Current interaction mode; not the locomotion mode.</summary>
         public SvoInteractionMode Mode => mode;
@@ -112,6 +129,7 @@ namespace SplatCollision
         void OnEnable()
         {
             FillMissingReferences();
+            EnableTouchInput();
 #if UNITY_WEBGL && !UNITY_EDITOR && ((SPLAT_COLLISION_INPUT_SYSTEM && ENABLE_INPUT_SYSTEM) || ENABLE_LEGACY_INPUT_MANAGER)
             UnityEngine.WebGLInput.stickyCursorLock = false;
 #endif
@@ -122,8 +140,10 @@ namespace SplatCollision
         void OnDisable()
         {
             ResetInput();
+            DisableTouchInput();
             ReleaseBinding();
             UnlockCursor();
+            suppressMouseUntilUp = false;
         }
 
         /// <summary>Changes mouse mode, clears input/targets and requests/releases cursor lock.</summary>
@@ -179,7 +199,7 @@ namespace SplatCollision
 
         void RequestLock()
         {
-            if (suspended || !Application.isFocused)
+            if (suspended || applicationPaused || !Application.isFocused)
                 return;
             if (Time.unscaledTime - unlockedAt < 1.5f)
             {
@@ -194,8 +214,14 @@ namespace SplatCollision
 
         void ReleaseBinding()
         {
-            if (boundComponent != null)
-                handler?.Clear();
+            if (bound != null)
+            {
+                if (boundComponent != null)
+                    handler?.Clear();
+                movementSource?.ResetInput();
+                tracking = dragged = false;
+                touchId = null;
+            }
             handler = null;
             bound = null;
             boundComponent = null;
@@ -226,9 +252,9 @@ namespace SplatCollision
         void ResetInput()
         {
             tracking = dragged = pendingLock = false;
-            RefreshBinding();
-            if (boundComponent != null)
-                handler?.Clear();
+            touchId = null;
+            movementSource?.ResetInput();
+            ClearMovement();
         }
 
         void Pause(bool value)
@@ -264,6 +290,16 @@ namespace SplatCollision
                 handler?.ApplyMovement(input);
         }
 
+        internal SvoPlayerInputState ReadMovement(in InputFrame input)
+        {
+            if (movementSource != null && movementSource.TryReadMovement(out var supplied) &&
+                SvoCoordinateMapping.Finite(supplied.Move.x) && SvoCoordinateMapping.Finite(supplied.Move.y) &&
+                SvoCoordinateMapping.Finite(supplied.Vertical))
+                return supplied;
+
+            return new SvoPlayerInputState(input.Move, input.Vertical, input.Jump, input.Fast, input.Slow);
+        }
+
         void Look(Vector2 value) => handler?.ApplyLook(value);
 
         void OnApplicationFocus(bool focused)
@@ -275,16 +311,25 @@ namespace SplatCollision
             }
         }
 
+        void OnApplicationPause(bool paused)
+        {
+            applicationPaused = paused;
+            if (paused)
+                OnApplicationFocus(false);
+        }
+
+        bool IsMouseBlocked(Vector2 position) =>
+            IsPointerBlockedAt?.Invoke(position) == true || IsPointerBlocked?.Invoke() == true;
+
         void Update()
         {
             RefreshBinding();
             var active = Active;
-            if (active == null || handler == null || active.IsPaused || suspended || !Application.isFocused)
+            if (active == null || handler == null || active.IsPaused || suspended || applicationPaused || !Application.isFocused)
             {
                 ResetInput();
                 return;
             }
-            bool blocked = IsPointerBlocked?.Invoke() ?? false;
             var input = ReadInput();
             if (input.Escape)
             {
@@ -301,13 +346,26 @@ namespace SplatCollision
             if (mode == SvoInteractionMode.FirstPerson && Cursor.lockState != CursorLockMode.Locked)
             {
                 ClearMovement();
-                if (!blocked && input.HasPointer && input.Pressed)
+                if (input.HasPointer && input.Pressed && !IsMouseBlocked(input.Pointer))
                     RequestLock();
                 if (pendingLock && Time.unscaledTime - unlockedAt >= 1.5f)
                     RequestLock();
                 return;
             }
-            ApplyMovement(new SvoPlayerInputState(input.Move, input.Vertical, input.Jump, input.Fast, input.Slow));
+            ApplyMovement(ReadMovement(input));
+
+            // A touch can also produce a mouse press. Suppress that gesture through its release.
+            if (mode == SvoInteractionMode.Browse && ProcessTouches())
+            {
+                tracking = dragged = false;
+                suppressMouseUntilUp = input.Held || input.Pressed;
+                return;
+            }
+            if (suppressMouseUntilUp)
+            {
+                suppressMouseUntilUp = input.Held;
+                return;
+            }
             if (!input.HasPointer)
             {
                 tracking = dragged = false;
@@ -321,7 +379,7 @@ namespace SplatCollision
             }
             if (input.Pressed)
             {
-                tracking = !blocked;
+                tracking = !IsMouseBlocked(position);
                 dragged = false;
                 pressPosition = position;
             }
@@ -333,7 +391,7 @@ namespace SplatCollision
             }
             if (input.Released)
             {
-                if (tracking && !dragged && !blocked && viewCamera != null)
+                if (tracking && !dragged && viewCamera != null && !IsMouseBlocked(position))
                 {
                     Navigation?.TryNavigateFromScreen(viewCamera, position);
                 }

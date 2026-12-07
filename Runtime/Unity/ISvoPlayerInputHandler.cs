@@ -28,6 +28,16 @@ namespace SplatCollision
         }
     }
 
+    /// <summary>Optional host input, such as a screen joystick. Does not write to controllers directly.</summary>
+    public interface ISvoPlayerInputSource
+    {
+        /// <summary>Return true to supply this frame's movement state instead of the keyboard.</summary>
+        bool TryReadMovement(out SvoPlayerInputState input);
+
+        /// <summary>Discard held controls and pending presses; require a fresh press after a reset.</summary>
+        void ResetInput();
+    }
+
     /// <summary>One target's interpretation of player commands. Never reads devices or owns controller ticking.</summary>
     /// <remarks>Created once per binding. Clear must clear held commands and restore its input speed modifier without querying geometry.</remarks>
     public interface ISvoPlayerInputHandler
