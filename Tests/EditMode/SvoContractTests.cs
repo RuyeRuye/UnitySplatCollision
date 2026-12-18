@@ -119,6 +119,30 @@ namespace SplatCollision.Tests
         }
 
         [Test]
+        public void FullPitchSweepStaysBetweenVerticalLimits()
+        {
+            var walk = new SvoWalkMotor();
+            var fly = new SvoFlyMotor();
+            walk.Enter(default, 0, -90);
+            fly.Enter(default, 0, -90);
+            walk.Update(.05, new SvoWalkInput { PitchDelta = 180 });
+            fly.Update(.05, new SvoFlyInput { PitchDelta = 180 });
+            Assert.That(walk.Pitch, Is.InRange(0d, 90d));
+            Assert.That(fly.Pitch, Is.InRange(0d, 90d));
+        }
+
+        [TestCase(90)]
+        [TestCase(-90)]
+        public void VerticalViewRetainsHeadingAcrossMotorReentry(double vertical)
+        {
+            var mapping = new SvoCoordinateMapping { rotation = new Vector3(16, 37, -12) };
+            Assert.That(mapping.TryCapture(null, out var frame, out _));
+            frame.ToCanonicalAngles(frame.ToWorldRotation(123, vertical), out var yaw, out var pitch);
+            Assert.That(yaw, Is.EqualTo(123).Within(.001));
+            Assert.That(pitch, Is.EqualTo(vertical).Within(.001));
+        }
+
+        [Test]
         public void DestroyedRootFailsUntilExplicitlyReconfigured()
         {
             var go = new GameObject("contract collider");

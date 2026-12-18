@@ -1,5 +1,11 @@
 namespace SplatCollision
 {
+    // Only an integrated step has a previous pose to fall back to. Spawn and teleport must fail closed.
+    internal interface ISvoWalkStepResolver
+    {
+        bool TryResolveStep(SvoVector3 center, double halfHeight, double radius, out SvoVector3 push);
+    }
+
     /// <summary>Normalized Viewer space: Y-up, right-handed, forward -Z.</summary>
     public interface ISvoCollision
     {

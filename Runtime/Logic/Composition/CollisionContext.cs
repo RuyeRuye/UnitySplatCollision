@@ -381,6 +381,7 @@ namespace SplatCollision
                     return result;
             }
 
+            result.IterationLimitReached = true;
             result.Status = CollisionQueryStatus.BudgetExceeded;
             return result;
         }

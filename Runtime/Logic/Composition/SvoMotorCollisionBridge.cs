@@ -14,7 +14,7 @@ namespace SplatCollision
     }
 
     /// <summary>One stable adapter per motor. Only its operation scope is replaced; source identity never selects a frame.</summary>
-    public sealed class SvoMotorCollisionBridge : ISvoCollision
+    public sealed class SvoMotorCollisionBridge : ISvoCollision, ISvoWalkStepResolver
     {
         CollisionQueryScope scope;
         MotionFrameSnapshot frame;
@@ -84,11 +84,30 @@ namespace SplatCollision
 
         public bool QuerySphere(SvoVector3 center, double radius, out SvoVector3 push) => QueryCapsule(center, 0, radius, out push);
 
-        public bool QueryCapsule(SvoVector3 center, double halfHeight, double radius, out SvoVector3 push)
+        CollisionResolveResult Resolve(SvoVector3 center, double halfHeight, double radius)
         {
             Require();
             var shape = new CollisionShape(frame.ToWorldPoint(center), radius * frame.Scale, frame.Y, halfHeight * frame.Scale);
-            var result = scope.Resolve(shape);
+            return scope.Resolve(shape);
+        }
+
+        bool ISvoWalkStepResolver.TryResolveStep(SvoVector3 center, double halfHeight, double radius, out SvoVector3 push)
+        {
+            var result = Resolve(center, halfHeight, radius);
+            // A partial correction can leave the capsule trapped. Propagate backend failures unchanged.
+            push = default;
+            if (result.IterationLimitReached)
+                return false;
+            Check(result.Status);
+            if (!result.Converged)
+                return false;
+            push = frame.ToLocalVector(result.Correction);
+            return true;
+        }
+
+        public bool QueryCapsule(SvoVector3 center, double halfHeight, double radius, out SvoVector3 push)
+        {
+            var result = Resolve(center, halfHeight, radius);
             Check(result.Status);
             if (!result.Converged)
                 throw new MotorQueryAbortedException(CollisionQueryStatus.Unavailable);

@@ -96,7 +96,8 @@ namespace SplatCollision
                 double dampingAlpha = 1 - Math.Pow(.95, dt * 1000);
                 targetYaw = SvoMath.Wrap(targetYaw);
                 Yaw = SvoMath.Wrap(Yaw) + SvoMath.ShortestAngle(targetYaw - SvoMath.Wrap(Yaw)) * dampingAlpha;
-                Pitch += SvoMath.ShortestAngle(targetPitch - Pitch) * dampingAlpha;
+                // Pitch has hard stops, so a 180° sweep must stay inside the interval.
+                Pitch += (targetPitch - Pitch) * dampingAlpha;
             }
 
             Basis(Yaw, Pitch, out var forward, out var right, out var up);

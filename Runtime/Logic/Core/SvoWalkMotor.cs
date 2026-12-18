@@ -46,8 +46,11 @@ namespace SplatCollision
         /// <summary>Canonical foot-to-eye offset.</summary>
         public double EyeHeight => eyeHeight;
 
+        // Direct Viewer consumers replay the upstream 20 cm suspension. Unity supplies its own contact gap.
+        internal double HoverMeters { get; set; } = .2;
+
         /// <summary>Canonical foot-to-support hover.</summary>
-        public double HoverHeight => .2 * unitsPerMeter;
+        public double HoverHeight => HoverMeters * unitsPerMeter;
 
         /// <summary>Capsule center in the enclosing API coordinate space.</summary>
         public SvoVector3 CapsuleCenter => new SvoVector3(position.X, position.Y - eyeHeight + capsuleHeight * .5, position.Z);
@@ -127,7 +130,8 @@ namespace SplatCollision
             {
                 double alpha = 1 - Math.Pow(.95, dt * 1000);
                 Yaw = SvoMath.Wrap(Yaw) + SvoMath.ShortestAngle(targetYaw - SvoMath.Wrap(Yaw)) * alpha;
-                Pitch += SvoMath.ShortestAngle(targetPitch - Pitch) * alpha;
+                // Pitch is bounded. Wrapping a -90 to +90 sweep would rotate through -270 instead.
+                Pitch += (targetPitch - Pitch) * alpha;
             }
             moveX += input.MoveRight;
             moveZ += input.MoveForward;
@@ -149,6 +153,7 @@ namespace SplatCollision
 
         void Step(double dt, double moveRight, double moveForward, bool jump)
         {
+            bool wasGrounded = Grounded;
             if (pendingCollision != null && CanEngage(pendingCollision, position))
             {
                 activeCollision = pendingCollision;
@@ -204,12 +209,31 @@ namespace SplatCollision
             double velocityX = velocity.X + offset.X, velocityZ = velocity.Z + offset.Z;
             velocity = new SvoVector3(velocityX + (0 - velocityX) * dampingAlpha, velocityY, velocityZ + (0 - velocityZ) * dampingAlpha);
             position += velocity * dt;
-            CheckCollision();
+            CheckCollision(wasGrounded);
         }
 
-        void CheckCollision()
+        void CheckCollision(bool wasGrounded)
         {
-            if (activeCollision != null && activeCollision.QueryCapsule(CapsuleCenter, capsuleHeight * .5 - capsuleRadius, capsuleRadius, out var push))
+            if (activeCollision == null)
+                return;
+            double half = capsuleHeight * .5 - capsuleRadius;
+            SvoVector3 push;
+            if (activeCollision is ISvoWalkStepResolver resolver)
+            {
+                if (!resolver.TryResolveStep(CapsuleCenter, half, capsuleRadius, out push))
+                {
+                    // A wedged candidate must not poison the next frame or replay momentum into the corner.
+                    // The controller still verifies the retained pose in the current scope before publishing it.
+                    position = previousPosition;
+                    Grounded = wasGrounded;
+                    velocity = default;
+                    jumping = false;
+                    return;
+                }
+            }
+            else if (!activeCollision.QueryCapsule(CapsuleCenter, half, capsuleRadius, out push))
+                return;
+            if (push.LengthSquared > 0)
             {
                 position += push;
                 if (push.Y < 0 && velocity.Y > 0)

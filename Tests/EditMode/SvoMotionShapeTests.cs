@@ -104,7 +104,9 @@ namespace SplatCollision.Tests
                 data.FindProperty("radius").floatValue = -.25f;
                 data.ApplyModifiedProperties();
                 Undo.FlushUndoRecordObjects();
-                for (int i = 0; i < 20 && error.ClassListContains("svo-hidden"); i++)
+                // UI Toolkit throttles binding updates by elapsed time. Batch mode can finish 20 ticks before one refresh.
+                double deadline = EditorApplication.timeSinceStartup + 2;
+                while (EditorApplication.timeSinceStartup < deadline && error.ClassListContains("svo-hidden"))
                     yield return null;
                 Assert.That(error.ClassListContains("svo-hidden"), Is.False);
                 yield return null;
@@ -112,21 +114,24 @@ namespace SplatCollision.Tests
                 Assert.That(capsule.Radius, Is.EqualTo(-.25f), "The Inspector must not clamp invalid input.");
                 Assert.That(capsule.Height, Is.EqualTo(1));
                 Undo.PerformUndo();
-                for (int i = 0; i < 20 && !error.ClassListContains("svo-hidden"); i++)
+                deadline = EditorApplication.timeSinceStartup + 2;
+                while (EditorApplication.timeSinceStartup < deadline && !error.ClassListContains("svo-hidden"))
                     yield return null;
                 Assert.That(capsule.Radius, Is.EqualTo(.5f));
                 Assert.That(error.ClassListContains("svo-hidden"), Is.True);
                 yield return null;
                 Assert.That(error.resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
                 Undo.PerformRedo();
-                for (int i = 0; i < 20 && error.ClassListContains("svo-hidden"); i++)
+                deadline = EditorApplication.timeSinceStartup + 2;
+                while (EditorApplication.timeSinceStartup < deadline && error.ClassListContains("svo-hidden"))
                     yield return null;
                 Assert.That(capsule.Radius, Is.EqualTo(-.25f));
                 Assert.That(error.ClassListContains("svo-hidden"), Is.False);
                 data.Update();
                 data.FindProperty("radius").floatValue = .5f;
                 data.ApplyModifiedProperties();
-                for (int i = 0; i < 20 && !error.ClassListContains("svo-hidden"); i++)
+                deadline = EditorApplication.timeSinceStartup + 2;
+                while (EditorApplication.timeSinceStartup < deadline && !error.ClassListContains("svo-hidden"))
                     yield return null;
                 Assert.That(error.ClassListContains("svo-hidden"), Is.True);
             }

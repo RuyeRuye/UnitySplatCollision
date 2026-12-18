@@ -208,7 +208,15 @@ namespace SplatCollision
         public void ToCanonicalAngles(Quaternion world, out double yaw, out double pitch)
         {
             var f = ToCanonicalDirection(world * Vector3.forward).Normalized;
-            yaw = Math.Atan2(-f.X, -f.Z) * 180 / Math.PI;
+            // At a pitch of ±90°, float quaternion roundoff dominates the horizontal forward vector.
+            // Camera up still carries heading, including after pausing and rebuilding the motor.
+            if (f.X * f.X + f.Z * f.Z < 1e-12)
+            {
+                var up = ToCanonicalDirection(world * Vector3.up);
+                yaw = Math.Atan2(up.X * f.Y, up.Z * f.Y) * 180 / Math.PI;
+            }
+            else
+                yaw = Math.Atan2(-f.X, -f.Z) * 180 / Math.PI;
             pitch = Math.Asin(Math.Max(-1, Math.Min(1, f.Y))) * 180 / Math.PI;
         }
 

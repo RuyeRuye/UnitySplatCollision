@@ -9,6 +9,9 @@ namespace SplatCollision
     {
         [SerializeField] SvoCapsuleShape shape;
         [SerializeField, Min(0)] float eyeHeight = 1.3f;
+        // Ground probes reach one meter below the capsule. A larger gap would lose support on flat ground.
+        [SerializeField, Range(0, 1), Tooltip("脚底与地面的悬浮距离（米），默认 0.2。适当增大可减轻上下楼梯或经过不平整体素时的视角抖动，也会抬高胶囊和视角。设为 0 可贴地。")]
+        float hoverHeight = .2f;
         SvoWalkMotor motor;
         Vector2 move, look;
         float inputSpeedMultiplier = 1;
@@ -17,7 +20,25 @@ namespace SplatCollision
 
         public SvoCapsuleShape Shape => shape != null ? shape : (shape = GetComponent<SvoCapsuleShape>());
 
-        public SvoWalkMotor Motor => motor ??= new SvoWalkMotor();
+        public SvoWalkMotor Motor => motor ??= NewMotor();
+
+        SvoWalkMotor NewMotor() => new SvoWalkMotor { HoverMeters = hoverHeight };
+
+        /// <summary>Configured world distance from the capsule bottom to the eye, also available while paused.</summary>
+        public float EyeHeight => eyeHeight;
+
+        /// <summary>Target foot clearance in world meters, applied on the next movement tick or entry.
+        /// Zero requests ground contact. Throws ArgumentOutOfRangeException outside the finite range [0, 1].</summary>
+        public float HoverHeight
+        {
+            get => hoverHeight;
+            set
+            {
+                if (!SvoCoordinateMapping.Finite(value) || value < 0 || value > 1)
+                    throw new ArgumentOutOfRangeException(nameof(value));
+                hoverHeight = value;
+            }
+        }
 
         public override SvoMotionShape MotionShape => Shape;
 
@@ -88,12 +109,16 @@ namespace SplatCollision
 
         protected override void CreateMotor(ISvoCollision collision, float scale)
         {
-            motor = new SvoWalkMotor();
+            motor = NewMotor();
             motor.ConfigureDimensions(Shape.Height, Shape.Radius, eyeHeight, 1.0 / scale);
             motor.Attach(collision);
         }
 
-        protected override void EnterMotor(SvoVector3 position, double yaw, double pitch) => motor.Enter(position, yaw, pitch, false);
+        protected override void EnterMotor(SvoVector3 position, double yaw, double pitch)
+        {
+            motor.HoverMeters = hoverHeight;
+            motor.Enter(position, yaw, pitch, false);
+        }
 
         protected override SvoVector3 AdjustPosition(SvoVector3 position, SvoMappingSnapshot mapping, in CollisionQueryScope scope)
         {
@@ -101,7 +126,7 @@ namespace SplatCollision
             var ray = new CollisionRayRequest(numeric.ToWorldPoint(position), -numeric.Y, 10);
             Require(scope.Raycast(ray, out var hit, out bool found));
             if (found && hit.Kind != CollisionHitKind.Containing)
-                position = numeric.ToLocalPoint(hit.Point + numeric.Y * (eyeHeight + .2));
+                position = numeric.ToLocalPoint(hit.Point + numeric.Y * (eyeHeight + hoverHeight));
             return position;
         }
 
@@ -119,6 +144,8 @@ namespace SplatCollision
             }
             look = Vector2.zero;
             navigation = default;
+            // Inspector edits bypass property setters. Keep velocity and jump state while the spring settles.
+            motor.HoverMeters = hoverHeight;
             motor.Update(dt, input);
         }
 

@@ -270,6 +270,8 @@ namespace SplatCollision
     /// <summary>World-space position-correction result. Status, convergence and residual evidence are separate; do not treat a partial correction as success.</summary>
     public struct CollisionResolveResult
     {
+        // Provider budgets also report BudgetExceeded. Only the outer iteration limit proves a local solver stall.
+        internal bool IterationLimitReached;
         /// <summary>Completeness of the operation; inspect before other output fields.</summary>
         public CollisionQueryStatus Status;
         /// <summary>World displacement; may be partial when the operation failed.</summary>

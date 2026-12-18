@@ -110,6 +110,8 @@ namespace SplatCollision.Tests
         sealed class Fault : CollisionProviderSnapshot, ICollisionProvider
         {
             internal bool Fail;
+            internal bool BlockAbove, Oscillate;
+            internal int Blocked;
             internal int Queries;
             internal object ExpectedOwner;
             internal int OwnerChecks, Captures;
@@ -146,9 +148,69 @@ namespace SplatCollision.Tests
 
             public override CollisionQueryStatus QueryOverlap(in CollisionShape shape, in CollisionFilter filter, out bool overlap) { overlap = false; return Query(); }
 
-            public override CollisionQueryStatus ResolveCorrection(in CollisionShape shape, in CollisionFilter filter, out SvoVector3 correction) { correction = default; return Query(); }
+            public override CollisionQueryStatus ResolveCorrection(in CollisionShape shape, in CollisionFilter filter, out SvoVector3 correction)
+            {
+                // Simulate alternating constraints in a gap narrower than the capsule.
+                correction = BlockAbove && Oscillate && shape.Center.Y > 1.78
+                    ? new SvoVector3(shape.Center.X > 1.5 ? -.01 : .01, 0, 0) : default;
+                return Query();
+            }
 
-            public override CollisionQueryStatus EvaluateResidual(in CollisionShape shape, in CollisionFilter filter, out CollisionResidual residual) { residual = new CollisionResidual(CollisionResidualState.Clear, 0, 1e-4); return Query(); }
+            public override CollisionQueryStatus EvaluateResidual(in CollisionShape shape, in CollisionFilter filter, out CollisionResidual residual)
+            {
+                bool blocked = BlockAbove && shape.Center.Y > 1.78;
+                if (blocked) Blocked++;
+                residual = blocked ? new CollisionResidual(CollisionResidualState.Overlapping, .01, 1e-4)
+                    : new CollisionResidual(CollisionResidualState.Clear, 0, 1e-4);
+                return Query();
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void BlockedJumpRetainsGroundPoseLookMovementAndTeleport(bool oscillate)
+        {
+            var walk = actor.AddComponent<SvoCharacterController>();
+            walk.UpdateAutomatically = false;
+            Assert.That(walk.HoverHeight, Is.EqualTo(.2f));
+            walk.HoverHeight = .001f;
+            var fault = new Fault { BlockAbove = true, Oscillate = oscillate };
+            var context = SplatCollisionManager.Default.Context;
+            context.Register(fault);
+            try
+            {
+                Assert.That(walk.TryInitialize(), Is.True, walk.LastError);
+                var before = walk.FootPosition;
+                Assert.That(before.y, Is.EqualTo(1.001f).Within(.0001));
+                var rotation = actor.transform.rotation;
+                walk.AddLookDelta(new Vector2(35, 80));
+                walk.SetJumpHeld(true);
+                Assert.That(walk.Tick(1f / 60), Is.True, walk.LastError);
+                Assert.That(fault.Blocked, Is.EqualTo(oscillate ? 16 : 1));
+                Assert.That(walk.IsInitialized);
+                Assert.That(walk.FootPosition, Is.EqualTo(before));
+                Assert.That(walk.Motor.Grounded);
+                Assert.That(Quaternion.Angle(rotation, actor.transform.rotation), Is.GreaterThan(1));
+                walk.SetJumpHeld(false);
+                walk.SetMoveInput(Vector2.right);
+                Assert.That(walk.Tick(.1f), Is.True, walk.LastError);
+                Assert.That(Vector3.Distance(before, walk.FootPosition), Is.GreaterThan(.01f));
+                Assert.That(walk.TryTeleport(new Pose(new Vector3(2, 3, -2), Quaternion.identity)), Is.True, walk.LastError);
+                fault.BlockAbove = false;
+                walk.SetJumpHeld(true);
+                Assert.That(walk.Tick(.05f), Is.True);
+                Assert.That(walk.FootPosition.y, Is.GreaterThan(1.1f));
+                walk.SetJumpHeld(false);
+                for (int i = 0; i < 120; i++) Assert.That(walk.Tick(1f / 60), Is.True);
+                Assert.That(walk.FootPosition.y, Is.EqualTo(1.001f).Within(.0001));
+                Assert.That(walk.EyePosition.y, Is.EqualTo(2.301f).Within(.0001));
+                var motor = walk.Motor;
+                walk.HoverHeight = .2f;
+                for (int i = 0; i < 60; i++) Assert.That(walk.Tick(1f / 60), Is.True);
+                Assert.That(walk.Motor, Is.SameAs(motor));
+                Assert.That(walk.FootPosition.y, Is.EqualTo(1.2f).Within(.0001));
+            }
+            finally { context.Unregister(fault); }
         }
 
         [Test]

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.2 - 2026-12-18
+
+- Expose `SvoCharacterController.HoverHeight` in the Inspector and at runtime. Keep the upstream 0.2 m default to reduce camera shake on stairs and uneven ground. Lower values bring the capsule and eye closer to the ground.
+- Roll back blocked walk steps when composite collision correction stalls. Keep view rotation responsive and revalidate the retained pose before applying it.
+- Preserve heading when re-entering a vertical view and prevent Walk and Fly from flipping during a full pitch sweep.
+
 ## 0.3.1 - 2026-12-07
 
 - Add single-finger tap navigation and drag-to-look in Browse for both new and legacy input backends, without mouse lock.
