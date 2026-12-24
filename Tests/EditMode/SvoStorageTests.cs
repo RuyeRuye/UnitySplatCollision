@@ -144,7 +144,7 @@ namespace SplatCollision.Tests
             {
                 var source = go.AddComponent<SvoCollider>();
                 source.ConfigureRoot(root.transform);
-                source.SetData(SvoContractTests.Floor());
+                Assert.That(source.Load(SvoContractTests.Floor()), Is.True, source.LastError);
                 source.TryGetInstance(out var instance);
                 var first = instance.WorldBounds;
                 root.transform.position = Vector3.right * 3;
@@ -173,7 +173,7 @@ namespace SplatCollision.Tests
                 serialized.FindProperty("showWhenUnselected").boolValue = true;
                 serialized.ApplyModifiedPropertiesWithoutUndo();
                 source.SendMessage("OnValidate", SendMessageOptions.RequireReceiver);
-                source.SetData(SvoContractTests.Floor());
+                Assert.That(source.Load(SvoContractTests.Floor()), Is.True, source.LastError);
                 Assert.That(source.IsReady, Is.True, source.LastError);
                 Assert.That(source.Root, Is.Null);
             }

@@ -10,6 +10,39 @@ namespace SplatCollision.Tests
     public sealed class SvoFileLoadingTests
     {
         [UnityTest]
+        public IEnumerator EnableLoadsConfiguredFileAndDisableCancelsPendingWork()
+        {
+            string folder = Path.Combine(Path.GetTempPath(), "SvoEnable_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            var go = new GameObject("SVO enable");
+            go.SetActive(false);
+            var source = go.AddComponent<SvoCollider>();
+            try
+            {
+                string file = Path.Combine(folder, "scene.voxel.json");
+                File.WriteAllText(file, "{\"version\":\"1.1\",\"gridBounds\":{\"min\":[0,0,0],\"max\":[4,4,4]},\"voxelResolution\":1,\"leafSize\":4,\"treeDepth\":0,\"nodeCount\":1,\"leafDataCount\":2}");
+                File.WriteAllBytes(Path.ChangeExtension(file, ".bin"), new byte[12]);
+                source.ConfigureSource(SvoSourceKind.LocalPath, file);
+                go.SetActive(true);
+                while (source.IsLoading) yield return null;
+                Assert.That(source.IsReady, Is.True, source.LastError);
+                Assert.That(source.ActiveSource.Configured);
+                void Disable() { if (source.IsLoading) go.SetActive(false); }
+                source.Changed += Disable;
+                var pending = source.LoadAsync();
+                source.Changed -= Disable;
+                while (!pending.IsCompleted) yield return null;
+                Assert.That(pending.IsCanceled);
+                Assert.That(source.HasData, Is.False);
+                Assert.That(source.LoadState, Is.EqualTo(SvoLoadState.Unloaded));
+                go.SetActive(true);
+                while (source.IsLoading) yield return null;
+                Assert.That(source.IsReady, Is.True, source.LastError);
+            }
+            finally { UnityEngine.Object.DestroyImmediate(go); Directory.Delete(folder, true); }
+        }
+
+        [UnityTest]
         public IEnumerator AsyncExactShortAndTrailingKeepOldReadyDataTransactional()
         {
             var folder = Path.Combine(Path.GetTempPath(), "SvoLoad_" + Guid.NewGuid().ToString("N"));

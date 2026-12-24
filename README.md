@@ -40,6 +40,22 @@ The package ID is `io.github.ruyeruye.splat-collision`. It need not be discovera
 
 For a first run without external data, import [Basic Roaming](Samples~/BasicRoaming/README.md) from Package Manager.
 
+## 0.4 sources and migration
+
+Choose **Asset** (default for existing scenes), **URL** (HTTP/HTTPS), **Streaming Assets** (relative path) or **Local Path** (absolute native path, unavailable in Web players). The minimal setup below uses Asset. For external data skip import and enter the `.voxel.json` in **Voxel JSON Path** or **Voxel JSON URL**. The sibling BIN is inferred. Enter literal file names for Streaming Assets and escaped addresses for URLs. Query strings and fragments are preserved. Supply short-lived signed URLs through code to keep them out of serialized scenes.
+
+Use **Load** to preview external files in Edit mode. Enable **Load On Enable** for runtime loading. Switching away from Asset clears its reference in one undoable edit and leaves the file intact. Expand **Status** for active and pending sources, packed bytes and elapsed time. Duration includes waits since the component call and excludes earlier Unity deserialization.
+
+```csharp
+source.ConfigureSource(SvoSourceKind.StreamingAssets, "Room/scene.voxel.json");
+await source.LoadAsync(cancellationToken);
+```
+
+- Replace `LoadAsset(asset)` with `Load(asset)` and `SetData(data)` with `Load(data)`. Both return false on failure. Check LastLoadError. Explicit loads preserve the selected binding. To rebind, use `ConfigureSource(asset)` then `await source.LoadAsync()`. A changed binding unloads existing data. Use explicit loads to retain previous data on failure.
+- Rename SvoCollider named arguments jsonLocation and binaryLocation to voxelJsonLocation and voxelBinaryLocation. Use `await source.LoadAsync(json, bin)` for independent locations. Handle faults and cancellation. SvoCollisionLoader names remain unchanged.
+- CancelLoad restores the previous data. Unload drops the current instance and provider cache but keeps the binding. Other consumers and assets can still retain storage. An enabled unloaded or loading source remains registered. Exclude it with LayerMask or IgnoreOwner, or disable it to unregister. Included unavailable sources still report Unavailable.
+- Failed can coexist with IsReady after a failed replacement. Use LastLoadError and MappingError to distinguish independent failures.
+
 ## Minimal setup
 
 1. Export a matching `.voxel.json` / `.voxel.bin` pair; BIN has no self-describing header. See [export guidance](#export-collision-data) for orientation, units and suggested settings.
@@ -210,7 +226,7 @@ body.MovePosition(nextWorldPosition); // Consumed by the next automatic FixedUpd
 
 ### Optional Unity Physics Extension
 
-Install the separate `io.github.ruyeruye.splat-collision.unity-physics` package (base 0.3.0+ and Unity Physics module required), then enable one `SplatUnityPhysicsBackend` per participating PhysicsScene. Ordinary additive scenes share the default PhysicsScene, so collectively need only one backend. The base package does not reference this assembly or PhysicsModule. See the extension's own README for installation, supported primitive/convex Colliders, filtering, synchronization, query proxies and precision limits. No independent extension download URL is assumed here.
+Install the separate `io.github.ruyeruye.splat-collision.unity-physics` package (Unity Physics module required). Extension 0.3.0 declares base 0.3.0 and also works with base 0.4.0. The packages are versioned independently. Enable one `SplatUnityPhysicsBackend` per participating PhysicsScene. Ordinary additive scenes share the default PhysicsScene, so collectively need only one backend. The base package does not reference this assembly or PhysicsModule. See the extension's own README for installation, supported primitive/convex Colliders, filtering, synchronization, query proxies and precision limits. No independent extension download URL is assumed here.
 
 ## Coordinates and export
 

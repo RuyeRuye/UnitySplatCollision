@@ -6,7 +6,7 @@ namespace SplatCollision.Tests
 {
     public sealed class SvoPlacementTests
     {
-        static SvoVoxelCollision Grid(Func<int, int, int, bool> solid, bool legacy = false)
+        internal static SvoVoxelCollision Grid(Func<int, int, int, bool> solid, bool legacy = false)
         {
             var words = new uint[1 + 8 + 16];
             words[0] = 0xff000001;

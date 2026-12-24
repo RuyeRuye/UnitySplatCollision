@@ -1,3 +1,5 @@
 .svo-hidden { display: none; }
 .svo-actions { margin-top: 8px; margin-bottom: 8px; }
 .svo-status { white-space: normal; margin-top: 6px; margin-bottom: 6px; }
+.svo-actions, .svo-row { flex-direction: row; }
+.svo-row > .unity-text-field, .svo-actions > .unity-button { flex-grow: 1; min-width: 0; }

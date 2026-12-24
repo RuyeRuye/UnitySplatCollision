@@ -21,12 +21,17 @@ namespace SplatCollision.Validation
             try
             {
                 long before=Profiler.GetMonoUsedSizeLong(); double start=Time.realtimeSinceStartupAsDouble;
-                Require(embedded!=null&&source.LoadAsset(embedded),"Self-contained asset did not load");
+                Require(embedded!=null&&source.Load(embedded),"Self-contained asset did not load");
                 bool embeddedOnly=Array.IndexOf(Environment.GetCommandLineArgs(),"--svo-embedded-only")>=0||Application.absoluteURL.Contains("embedded-only=1");
                 double embeddedSeconds=Time.realtimeSinceStartupAsDouble-start;
-                if(!embeddedOnly)await source.LoadAsync(Application.streamingAssetsPath+"/SplatCollisionSmoke/scene.voxel.json");
+                if (!embeddedOnly)
+                {
+                    source.ConfigureSource(SvoSourceKind.StreamingAssets, "SplatCollisionSmoke/scene.voxel.json");
+                    await source.LoadAsync();
+                }
                 double loadSeconds=Time.realtimeSinceStartupAsDouble-start;
-                SvoRuntimeBenchmark.Run(source.Asset.GetData());
+                Require(source.TryGetInstance(out var active), "No committed collision instance");
+                SvoRuntimeBenchmark.Run(active.Data);
                 Debug.Log("SVO_LOAD_PHASE embeddedOnly="+embeddedOnly+" embeddedSeconds="+embeddedSeconds.ToString("F4")+" totalLoadSeconds="+loadSeconds.ToString("F4"));
                 Require(source.IsReady,"Runtime data not ready");
                 Require(source.Raycast(new Ray(new Vector3(2,80,0),Vector3.down),out var hit,200),"Real-data ground ray missed");

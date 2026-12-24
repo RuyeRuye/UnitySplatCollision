@@ -16,7 +16,7 @@ namespace SplatCollision.Tests
             frameObject = new GameObject("independent reference frame");
             source = environment.AddComponent<SvoCollider>();
             var metadata = new SvoMetadata("1.1", default, new SvoVector3(4, 4, 4), 1, 4, 0, 1, 2);
-            source.SetData(SvoCollisionData.FromBytes(metadata, new byte[] { 0, 0, 0, 0, 15, 0, 15, 0, 15, 0, 15, 0 }));
+            Assert.That(source.Load(SvoCollisionData.FromBytes(metadata, new byte[] { 0, 0, 0, 0, 15, 0, 15, 0, 15, 0, 15, 0 })), Is.True, source.LastError);
             actor.transform.position = new Vector3(1.5f, 3, -1.5f);
         }
 

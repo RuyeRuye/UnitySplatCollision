@@ -16,7 +16,9 @@ public static class SplatRefactorSmoke
             environment.transform.position = new Vector3(1000, 100, 1000);
             var source = environment.AddComponent<SvoCollider>(); source.ConfigureRoot(environment.transform);
             var metadata = new SvoMetadata("1.1", default, new SvoVector3(4, 4, 4), 1, 4, 0, 1, 2);
-            source.SetData(SvoCollisionData.FromBytes(metadata, new byte[] { 0, 0, 0, 0, 15, 0, 15, 0, 15, 0, 15, 0 }));
+            var data = SvoCollisionData.FromBytes(metadata, new byte[] { 0, 0, 0, 0, 15, 0, 15, 0, 15, 0, 15, 0 });
+            if (!source.Load(data))
+                throw new InvalidOperationException(source.LastError);
             var rayStatus = SplatCollisionManager.Default.Context.Raycast(
                 new Ray(new Vector3(1001.5f, 103, 998.5f), Vector3.down), out var realHit, out bool found, maxDistance: 10);
             if (rayStatus != CollisionQueryStatus.Complete || !found || !realHit.HasNormal || !ReferenceEquals(realHit.Feature, source))

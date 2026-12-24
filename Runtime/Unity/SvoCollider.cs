@@ -1,6 +1,5 @@
 using System;
 using System.Threading;
-using System.Threading.Tasks;
 using UnityEngine;
 
 namespace SplatCollision
@@ -23,9 +22,13 @@ namespace SplatCollision
 
     /// <summary>Main-thread Unity source with transactional loading and explicit root/calibration.</summary>
     [ExecuteAlways, DisallowMultipleComponent]
-    public sealed class SvoCollider : MonoBehaviour, ISplatCollisionParticipant
+    public sealed partial class SvoCollider : MonoBehaviour, ISplatCollisionParticipant
     {
+        [SerializeField] SvoSourceKind sourceKind;
         [SerializeField] SvoCollisionAsset asset;
+        [SerializeField] string streamingAssetsPath;
+        [SerializeField] string voxelJsonUrl;
+        [SerializeField] string localPath;
         [SerializeField, Tooltip("Shared scene frame. Empty uses world space until explicitly configured.")] Transform root;
         [SerializeField] SvoCoordinateMapping mapping = new SvoCoordinateMapping();
         [SerializeField] bool loadOnEnable = true;
@@ -35,13 +38,14 @@ namespace SplatCollision
         SvoCollisionInstance instance;
         CancellationTokenSource request;
         int generation;
-        bool hasMappingCache, mappingCacheValid, mappingFailed;
+        bool hasMappingCache, mappingCacheValid;
         SvoMappingKey mappingKey;
         SvoMappingSnapshot mappingSnapshot;
         string mappingError;
         SvoUnitySourceProvider provider;
         SplatCollisionManager registeredManager;
 
+        /// <summary>Registers this enabled source once with the supplied live Unity collision service on the main thread.</summary>
         public void RegisterCollisionService(SplatCollisionManager manager)
         {
             if (!isActiveAndEnabled) return;
@@ -52,6 +56,9 @@ namespace SplatCollision
         }
 
         internal static event Action ActiveSourcesChanged;
+
+        /// <summary>Configured binding. Explicit loads leave this selection unchanged.</summary>
+        public SvoSourceKind SourceKind => sourceKind;
 
         /// <summary>Assigned self-contained packed asset; dynamic data can be used without one.</summary>
         public SvoCollisionAsset Asset => asset;
@@ -71,8 +78,20 @@ namespace SplatCollision
         /// <summary>Latest load attempt, not the engagement state of a motor.</summary>
         public SvoLoadState LoadState { get; private set; }
 
-        /// <summary>Latest load, mapping or readiness failure; null after successful recovery.</summary>
-        public string LastError { get; private set; }
+        /// <summary>True while the latest asynchronous request is pending, even if old data exists.</summary>
+        public bool IsLoading => LoadState == SvoLoadState.Loading;
+
+        /// <summary>Failure of the latest load, independent of later transform changes.</summary>
+        public string LastLoadError { get; private set; }
+
+        /// <summary>Current coordinate failure, or null for a usable mapping.</summary>
+        public string MappingError => TryCaptureMapping(out _, out var error) ? null : error;
+
+        /// <summary>Mapping errors block queries and take precedence over a failed replacement.</summary>
+        public string LastError => MappingError ?? LastLoadError;
+
+        /// <summary>Elapsed time of the last completed attempt, excluding prior Unity asset deserialization. Null after unload.</summary>
+        public TimeSpan? LastLoadDuration { get; private set; }
 
         /// <summary>Whether a data instance is retained, even while loading or mapping is invalid.</summary>
         public bool HasData => instance != null;
@@ -91,8 +110,8 @@ namespace SplatCollision
             // Unity can deserialize an unassigned Object as a fake-null wrapper; it is not a configured Root.
             hadRoot |= root != null;
             ActiveSourcesChanged?.Invoke();
-            if (loadOnEnable && asset != null)
-                LoadAsset(asset);
+            RememberConfiguration();
+            LoadOnEnableIfConfigured();
             if (Application.IsPlaying(gameObject)) RegisterCollisionService(SplatCollisionManager.Default);
         }
 
@@ -112,26 +131,24 @@ namespace SplatCollision
             ActiveSourcesChanged?.Invoke();
         }
 
-        /// <summary>Binds asset, Root and optional mapping, cancelling any in-flight load before replacing configuration.</summary>
+        /// <summary>Selects Asset and clears previous data. Null source leaves it unbound, null Root selects world space, and null mapping keeps calibration. When requested, loads synchronously and reports errors in LastLoadError.</summary>
         public void Configure(SvoCollisionAsset source, Transform sceneRoot, SvoCoordinateMapping coordinateMapping = null, bool loadImmediately = true)
         {
             hasMappingCache = false;
 
-            CancelRequest();
+            sourceKind = SvoSourceKind.Asset;
             asset = source;
             root = sceneRoot;
             hadRoot = !ReferenceEquals(sceneRoot, null);
             if (coordinateMapping != null)
                 mapping = coordinateMapping;
+            RememberConfiguration();
+            // A new coordinate frame must never be applied to data from a failed previous binding.
+            ResetBinding();
             if (loadImmediately && source != null)
-                LoadAsset(source);
+                LoadConfiguredAsset();
             else
-            {
-                instance = null;
-                LoadState = SvoLoadState.Unloaded;
-                DataVersion++;
-                Changed?.Invoke();
-            }
+                NotifyChanged();
         }
 
         /// <summary>Explicitly rebinds Root; null intentionally selects world space.</summary>
@@ -141,7 +158,7 @@ namespace SplatCollision
             root = sceneRoot;
             hadRoot = !ReferenceEquals(sceneRoot, null);
             DataVersion++;
-            Changed?.Invoke();
+            NotifyChanged();
         }
 
         /// <summary>Captures current mapping, detecting same-frame matrix/field changes.</summary>
@@ -179,124 +196,11 @@ namespace SplatCollision
             if (!TryCaptureMapping(out var m, out var error))
             {
                 instance.Invalidate(error);
-                LastError = error;
-                mappingFailed = true;
                 return false;
-            }
-            if (mappingFailed)
-            {
-                LastError = null;
-                mappingFailed = false;
             }
             instance.SetCapturedMapping(m);
             result = instance;
             return true;
-        }
-
-        /// <summary>Loads a self-contained asset synchronously; failure retains prior data and returns false.</summary>
-        public bool LoadAsset(SvoCollisionAsset source)
-        {
-            CancelRequest();
-            if (source == null)
-            {
-                LastError = "No SVO asset assigned.";
-                LoadState = SvoLoadState.Failed;
-                return false;
-            }
-            try
-            {
-                var data = source.GetData();
-                Commit(data);
-                asset = source;
-                return true;
-            }
-
-            catch (Exception e) { LastError = e.Message; LoadState = SvoLoadState.Failed; return false; }
-        }
-
-        /// <summary>Atomically installs validated shared storage without copying the payload.</summary>
-        public void SetData(SvoCollisionData data)
-        {
-            CancelRequest();
-            Commit(data);
-        }
-
-        void Commit(SvoCollisionData data)
-        {
-            if (!TryCaptureMapping(out var m, out var error))
-                throw new ArgumentException(error);
-            var next = new SvoCollisionInstance(data, m.WorldFromCanonical);
-            instance = next;
-            LastError = null;
-            LoadState = SvoLoadState.Ready;
-            DataVersion++;
-            Changed?.Invoke();
-        }
-
-        /// <summary>Loads/validates on the main-thread context. Cancellation/failure never publishes partial data; older requests cannot overwrite newer ones.</summary>
-        public async Task LoadAsync(string jsonLocation, string binaryLocation = null, CancellationToken cancellationToken = default)
-        {
-            CancelRequest();
-            int ticket = generation;
-            var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            var token = linked.Token;
-            request = linked;
-            LoadState = SvoLoadState.Loading;
-            LastError = null;
-            Changed?.Invoke();
-            try
-            {
-                var data = await SvoCollisionLoader.LoadAsync(jsonLocation, binaryLocation, token);
-                token.ThrowIfCancellationRequested();
-                if (this == null || !isActiveAndEnabled || generation != ticket)
-                    throw new OperationCanceledException(token);
-                Commit(data);
-            }
-
-            catch (OperationCanceledException)
-            {
-                if (this != null && generation == ticket)
-                {
-                    LoadState = instance != null ? SvoLoadState.Ready : SvoLoadState.Unloaded;
-                    Changed?.Invoke();
-                }
-                throw;
-            }
-
-            catch (Exception e)
-            {
-                if (this != null && generation == ticket)
-                {
-                    LastError = e.Message;
-                    LoadState = SvoLoadState.Failed;
-                    Changed?.Invoke();
-                }
-                throw;
-            }
-            finally { if (ReferenceEquals(request, linked)) request = null; linked.Dispose(); }
-        }
-
-        void CancelRequest()
-        {
-            generation++;
-            var old = request;
-            request = null;
-            if (old != null)
-            {
-                old.Cancel();
-                old.Dispose();
-            }
-        }
-
-        /// <summary>Cancels pending work and drops this source reference, not other users of shared storage.</summary>
-        public void Unload()
-        {
-            CancelRequest();
-            instance = null;
-            LoadState = SvoLoadState.Unloaded;
-            LastError = null;
-            DataVersion++;
-            Changed?.Invoke();
         }
 
         /// <summary>World-unit ray query; direction is normalized. Inside-solid defaults to t=0 unless exitSolid is requested.</summary>

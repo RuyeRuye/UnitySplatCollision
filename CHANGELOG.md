@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.4.0 - 2026-12-24
+
+### Breaking changes
+
+- Replace `SvoCollider.LoadAsset(asset)` with `Load(asset)`. Explicit loads leave the Inspector binding unchanged. Use `ConfigureSource(asset)` followed by `await LoadAsync()` to bind and load.
+- Replace `SetData(data)` with `Load(data)`. Check its boolean result and `LastLoadError` for failure. Use `Unload()` to drop data. Neither removed method has an obsolete alias.
+- Rename the collider's named location arguments to `voxelJsonLocation` and `voxelBinaryLocation`. Use `LoadAsync(cancellationToken: token)` for a configured load. The lower-level loader retains its parameter names.
+
+### Added
+
+- Select Asset, URL, Streaming Assets or Local Path. A manual preview reads external pairs in Edit mode. Changing away from Asset clears its reference in the same Undo operation.
+- Configure sources independently of explicit loads. Inspect pending and active sources, elapsed time, packed size and separate load and mapping errors. Cancel a replacement without discarding committed data.
+
+### Fixed
+
+- Release cached Unity provider references on unload and successful replacement. Preserve layer and owner filtering for unavailable sources.
+- Notify observers on synchronous failures and preserve the load error across coordinate recovery. Handle literal file-name fragments when inferring native BIN paths.
+- Existing scenes default to Asset. No Core, upstream fixture, on-disk data or algorithm changes.
+
 ## 0.3.2 - 2026-12-18
 
 - Expose `SvoCharacterController.HoverHeight` in the Inspector and at runtime. Keep the upstream 0.2 m default to reduce camera shake on stairs and uneven ground. Lower values bring the capsule and eye closer to the ground.

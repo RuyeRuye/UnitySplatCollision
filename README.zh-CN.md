@@ -40,6 +40,22 @@
 
 无需外部数据的首次体验，可从 Package Manager 导入 [Basic Roaming](Samples~/BasicRoaming/README.md)。
 
+## 0.4 数据来源与迁移
+
+在 SvoCollider 的 **Source** 选择 **Asset**（已有场景默认值）、**URL**（HTTP/HTTPS）、**Streaming Assets**（相对路径）或 **Local Path**（本机绝对路径，Web Player 不支持）。下面的最小接入示例使用 Asset。外部来源可以跳过资产导入，在 **Voxel JSON Path** 或 **Voxel JSON URL** 填写 `.voxel.json`，同目录的 `.voxel.bin` 自动配对。目录名按普通文件名填写。URL 使用已转义地址，查询串和片段保留。短期签名地址通过代码传入，避免保存在场景里。
+
+编辑模式下外部来源只在点 **Load** 后读取。运行时勾选 **Load On Enable** 可自动加载。切出 Asset 会同时清空引用，可通过一次撤销恢复。不会删除资产。折叠的 **Status** 显示当前状态，展开可核对实际来源、待加载来源、数据量和耗时。耗时从组件调用开始，含异步等待，不含之前 Unity 的资产反序列化。数据量只计 packed 字节。
+
+```csharp
+source.ConfigureSource(SvoSourceKind.StreamingAssets, "Room/scene.voxel.json");
+await source.LoadAsync(cancellationToken);
+```
+
+- 旧 `LoadAsset(asset)` 改成 `Load(asset)`，旧 `SetData(data)` 改成 `Load(data)`。两者失败均返回 false，检查 `LastLoadError`。显式加载保持现有绑定。需要重新绑定时调用 `ConfigureSource(asset)`，然后 `await source.LoadAsync()`。更改绑定会卸载旧数据。保留旧数据直至替换成功时，请直接调用 Load 或 LoadAsync 的显式重载。
+- SvoCollider 的命名参数从 jsonLocation、binaryLocation 改为 voxelJsonLocation、voxelBinaryLocation。非标准配对使用 `await source.LoadAsync(json, bin)`。异步失败与取消由调用方捕获。底层 SvoCollisionLoader 参数不变。
+- `CancelLoad()` 恢复上次成功的数据。`Unload()` 释放当前实例及 Provider 缓存，保留配置。仍被资产或其他使用者引用的数据不会立即释放。启用中的来源在加载或卸载后不可查询时仍参与过滤，通过 LayerMask 或 IgnoreOwner 排除，或禁用组件退出查询。相关不可用来源继续返回 Unavailable。
+- `Failed` 可与 `IsReady` 同时出现，表示替换失败而旧数据仍可查询。分别检查 LastLoadError 和 MappingError。
+
 ## 最小接入
 
 1. 导出匹配的 `.voxel.json` / `.voxel.bin`；BIN 没有自描述头。朝向、单位与参数建议见[数据导出](#导出碰撞数据)。
@@ -210,7 +226,7 @@ body.MovePosition(nextWorldPosition); // 下次自动 FixedUpdate 消费。
 
 ### 可选 Unity Physics 扩展
 
-另装 `io.github.ruyeruye.splat-collision.unity-physics`（要求基础包 0.3.0+ 和 Unity Physics 模块），每个参与查询的 PhysicsScene 启用一个 `SplatUnityPhysicsBackend`。普通 additive 场景共享默认 PhysicsScene，合计只需一个。基础包不引用扩展程序集或 PhysicsModule。安装、primitive/convex Collider、过滤、同步、代理和精度限制见扩展自带 README；此处不假定扩展存在独立发布 URL。
+另装 `io.github.ruyeruye.splat-collision.unity-physics`（需要 Unity Physics 模块）。两个包独立发布，扩展 0.3.0 声明依赖基础包 0.3.0，也兼容基础包 0.4.0。每个参与查询的 PhysicsScene 启用一个 `SplatUnityPhysicsBackend`。普通 additive 场景共享默认 PhysicsScene，合计只需一个。基础包不引用扩展程序集或 PhysicsModule。安装、primitive/convex Collider、过滤、同步、代理和精度限制见扩展自带 README；此处不假定扩展存在独立发布 URL。
 
 ## 坐标与数据导出
 

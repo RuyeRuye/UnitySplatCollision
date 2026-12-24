@@ -110,9 +110,9 @@ namespace SplatCollision.Tests
         public void RejectedSurfacePickKeepsThePreviousBusinessAnchor()
         {
             var source = anchor.AddComponent<SvoCollider>();
-            source.SetData(SvoCollisionData.FromBytes(
+            Assert.That(source.Load(SvoCollisionData.FromBytes(
                 new SvoMetadata("1.1", default, new SvoVector3(4, 4, 4), 1, 4, 0, 1, 2),
-                new byte[] { 0, 0, 0, 0, 15, 0, 15, 0, 15, 0, 15, 0 }));
+                new byte[] { 0, 0, 0, 0, 15, 0, 15, 0, 15, 0, 15, 0 })), Is.True, source.LastError);
             var target = new Vector3(9, 1, 9);
             Assert.That(navigation.TryNavigateTo(target, Vector3.up));
             controller.Steering.Reject = true;

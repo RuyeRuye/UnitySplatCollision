@@ -42,8 +42,8 @@ namespace SplatCollision.Tests
             try
             {
                 var data = SvoContractTests.Floor();
-                first = new GameObject("overlay sharing first").AddComponent<SvoCollider>(); first.SetData(data); Show(first, true);
-                second = new GameObject("overlay sharing second").AddComponent<SvoCollider>(); second.SetData(data); Show(second, true);
+                first = new GameObject("overlay sharing first").AddComponent<SvoCollider>(); Assert.That(first.Load(data), Is.True, first.LastError); Show(first, true);
+                second = new GameObject("overlay sharing second").AddComponent<SvoCollider>(); Assert.That(second.Load(data), Is.True, second.LastError); Show(second, true);
                 view = ScriptableObject.CreateInstance<SceneView>();
                 view.titleContent = new GUIContent("Temporary SVO overlay test");
                 view.position = new Rect(100, 100, 320, 240);

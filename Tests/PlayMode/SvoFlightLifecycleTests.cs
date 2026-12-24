@@ -29,7 +29,7 @@ namespace SplatCollision.Tests
             owner = new GameObject("flight lifecycle");
             source = owner.AddComponent<SvoCollider>();
             var metadata = new SvoMetadata("1.1", default, new SvoVector3(4, 4, 4), 1, 4, 0, 1, 2);
-            source.SetData(SvoCollisionData.FromBytes(metadata, new byte[] { 0, 0, 0, 0, 15, 0, 15, 0, 15, 0, 15, 0 }));
+            Assert.That(source.Load(SvoCollisionData.FromBytes(metadata, new byte[] { 0, 0, 0, 0, 15, 0, 15, 0, 15, 0, 15, 0 })), Is.True, source.LastError);
             owner.transform.position = new Vector3(1.5f, 2.8f, -1.5f);
             walk = owner.AddComponent<SvoCharacterController>();
             walk.Configure(Frame(source));
@@ -203,7 +203,7 @@ namespace SplatCollision.Tests
         public IEnumerator PlacementSnapshotInvalidatesAfterSameFrameRootMutation()
         {
             var metadata = new SvoMetadata("1.1", default, new SvoVector3(128, 128, 128), 1, 4, 5, 1, 0);
-            source.SetData(SvoCollisionData.TakeOwnership(metadata, new byte[] { 0, 0, 0, 255 }));
+            Assert.That(source.Load(SvoCollisionData.TakeOwnership(metadata, new byte[] { 0, 0, 0, 255 })), Is.True, source.LastError);
             var context = new SvoPlacementContext();
             var operation = source.FindPlacementAsync(context,
                 new SvoWorldPlacementRequest(new Vector3(64, 64, -64), 100, 128, 128));
@@ -252,7 +252,7 @@ namespace SplatCollision.Tests
             var before = owner.transform.position;
             Assert.That(modes.TryTeleport(new Pose(new Vector3(2, 3, -2), Quaternion.identity), false));
             Assert.That(modes.TrySetMode(SvoRoamingMode.Fly)); fly.Tick(0);
-            source.SetData(source.TryGetInstance(out var old) ? old.Data : null);
+            Assert.That(source.Load(source.TryGetInstance(out var old) ? old.Data : null), Is.True, source.LastError);
             source.Mapping.offset = new Vector3(10, 4, 5);
             source.Mapping.rotation = new Vector3(0, 30, 0);
             source.Mapping.unitsPerSourceUnit = 2;
@@ -278,7 +278,7 @@ namespace SplatCollision.Tests
             Assert.That(modes.ActiveController, Is.SameAs(walk));
             Assert.That(walk.enabled); Assert.That(fly.enabled, Is.False);
             Assert.That(owner.transform.position, Is.EqualTo(before));
-            source.SetData(data); fly.AdjustSpawn = true;
+            Assert.That(source.Load(data), Is.True, source.LastError); fly.AdjustSpawn = true;
             Assert.That(modes.TrySetMode(SvoRoamingMode.Fly));
             Assert.That(fly.Tick(0));
             Assert.That(Vector3.Distance(owner.transform.position, before), Is.LessThan(1e-5));
@@ -315,7 +315,7 @@ namespace SplatCollision.Tests
             try
             {
                 var provider = other.AddComponent<SvoCollider>();
-                provider.SetData(source.TryGetInstance(out var old) ? old.Data : null);
+                Assert.That(provider.Load(source.TryGetInstance(out var old) ? old.Data : null), Is.True, provider.LastError);
                 walk.Configure(Frame(provider));
                 Assert.That(walk.HasSpawn, Is.False, "Rebinding clears the previous frame's spawn before initialization.");
                 Assert.That(walk.Tick(0), Is.True, walk.LastError);

@@ -151,7 +151,7 @@ namespace SplatCollision.Tests
             {
                 var c = go.AddComponent<SvoCollider>();
                 c.ConfigureRoot(root.transform);
-                c.SetData(Floor());
+                Assert.That(c.Load(Floor()), Is.True, c.LastError);
                 UnityEngine.Object.DestroyImmediate(root);
                 Assert.That(c.TryGetInstance(out _), Is.False);
                 c.ConfigureRoot(null);
@@ -188,9 +188,9 @@ namespace SplatCollision.Tests
             try
             {
                 var c = go.AddComponent<SvoCollider>();
-                c.SetData(Floor());
+                Assert.That(c.Load(Floor()), Is.True, c.LastError);
                 int version = c.DataVersion;
-                Assert.That(c.LoadAsset(asset), Is.False);
+                Assert.That(c.Load(asset), Is.False);
                 Assert.That(c.LoadState, Is.EqualTo(SvoLoadState.Failed));
                 Assert.That(c.IsReady);
                 Assert.That(c.DataVersion, Is.EqualTo(version));

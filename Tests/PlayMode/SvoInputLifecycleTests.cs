@@ -98,7 +98,7 @@ namespace SplatCollision.Tests
             try
             {
                 var source = owner.AddComponent<SvoCollider>();
-                source.SetData(SvoCollisionData.TakeOwnership(new SvoMetadata("1.1", default, new SvoVector3(4, 4, 4), 1, 4, 0, 1, 2), new byte[12]));
+                Assert.That(source.Load(SvoCollisionData.TakeOwnership(new SvoMetadata("1.1", default, new SvoVector3(4, 4, 4), 1, 4, 0, 1, 2), new byte[12])), Is.True, source.LastError);
                 owner.transform.position = new Vector3(2, 2, -2);
                 var walk = owner.AddComponent<SvoCharacterController>(); walk.Configure(Frame(source)); walk.UpdateAutomatically = false;
                 var fly = owner.AddComponent<SvoFlyController>(); fly.Configure(Frame(source)); fly.UpdateAutomatically = false;

@@ -33,7 +33,7 @@ namespace SplatCollision.Tests
             eye = new GameObject("SVO test eye");
             source = scene.AddComponent<SvoCollider>();
             source.ConfigureRoot(root.transform);
-            source.SetData(Floor());
+            Assert.That(source.Load(Floor()), Is.True, source.LastError);
             eye.transform.position = new Vector3(1.5f, 3, -1.5f);
             character = eye.AddComponent<SvoCharacterController>();
             character.UpdateAutomatically = false;
@@ -78,6 +78,70 @@ namespace SplatCollision.Tests
             yield return null;
         }
 
+        [Test]
+        public void PausedControllerCanInitializeBeforeFirstTick()
+        {
+            // The shared controller already ticked in SetUp. A fresh rig exercises first entry while paused.
+            var rig = new GameObject("Paused before first tick");
+            try
+            {
+                rig.transform.position = new Vector3(2, 3, -2);
+                var walk = rig.AddComponent<SvoCharacterController>();
+                walk.UpdateAutomatically = false;
+                walk.Configure(Frame(source));
+                walk.SetPaused(true);
+                Assert.That(walk.IsInitialized, Is.False);
+                Assert.That(walk.TryInitialize(), Is.True, walk.LastError);
+                Assert.That(walk.IsInitialized);
+                Assert.That(walk.IsPaused);
+                Assert.That(walk.Tick(.1f), Is.False);
+            }
+            finally { Object.DestroyImmediate(rig); }
+        }
+
+        [Test]
+        public void TeleportAfterMotorInvalidationPreservesPause()
+        {
+            Assert.That(character.IsInitialized);
+            character.SetPaused(true);
+            Assert.That(character.IsInitialized, Is.False);
+            var pose = new Pose(new Vector3(2, 3, -2), Quaternion.Euler(0, 35, 0));
+            Assert.That(character.TryTeleport(pose, false), Is.True, character.LastError);
+            Assert.That(character.IsInitialized);
+            Assert.That(character.IsPaused);
+            Assert.That(Vector3.Distance(character.EyePosition, pose.position), Is.LessThan(1e-4f));
+            Assert.That(Quaternion.Angle(eye.transform.rotation, pose.rotation), Is.LessThan(.05f));
+        }
+
+        [Test]
+        public void TeleportUsesUpdatedHoverHeight()
+        {
+            character.SetPaused(true);
+            character.HoverHeight = .05f;
+            var pose = new Pose(new Vector3(2, 3, -2), Quaternion.identity);
+            Assert.That(character.TryTeleport(pose, true), Is.True, character.LastError);
+            Assert.That(character.FootPosition.y, Is.EqualTo(1.05f).Within(1e-4f));
+            Assert.That(character.Motor.HoverHeight, Is.EqualTo(.05).Within(1e-5));
+            Assert.That(character.IsPaused);
+        }
+
+        [Test]
+        public void FailedTeleportPreservesPausedPose()
+        {
+            character.SetPaused(true);
+            var before = new Pose(eye.transform.position, eye.transform.rotation);
+            int notifications = 0;
+            character.Teleported += () => notifications++;
+            source.Unload();
+            var pose = new Pose(new Vector3(2, 3, -2), Quaternion.Euler(0, 45, 0));
+            Assert.That(character.TryTeleport(pose), Is.False);
+            Assert.That(character.LastQueryStatus, Is.EqualTo(CollisionQueryStatus.Unavailable));
+            Assert.That(character.IsPaused);
+            Assert.That(eye.transform.position, Is.EqualTo(before.position));
+            Assert.That(eye.transform.rotation, Is.EqualTo(before.rotation));
+            Assert.That(notifications, Is.Zero);
+        }
+
         [UnityTest]
         public IEnumerator PauseAndTeleportCancelTargetAndClearMotion()
         {
@@ -98,13 +162,13 @@ namespace SplatCollision.Tests
         public IEnumerator PickedSourceReplacementCancelsOnlyItsTargetAndUnloadStopsMotion()
         {
             Assert.That(click.TryNavigate(new Ray(new Vector3(3, 3, -3), Vector3.down)));
-            source.SetData(Floor());
+            Assert.That(source.Load(Floor()), Is.True, source.LastError);
             yield return null;
             Assert.That(click.IsNavigating, Is.False);
             source.Unload();
             Assert.That(character.Tick(.1f), Is.False);
             Assert.That(source.IsReady, Is.False);
-            source.SetData(Floor());
+            Assert.That(source.Load(Floor()), Is.True, source.LastError);
             Assert.That(character.Tick(0));
             source.enabled = false;
             Assert.That(character.Tick(.1f), Is.False);

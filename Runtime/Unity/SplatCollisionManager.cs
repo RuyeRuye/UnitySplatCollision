@@ -89,16 +89,31 @@ namespace SplatCollision
         Matrix4x4 previousMatrix;
         int previousLayer = -1;
         CollisionProviderSnapshot snapshot;
+        UnavailableSourceSnapshot unavailable;
 
         internal SvoUnitySourceProvider(SvoCollider source)
         {
             this.source = source;
         }
 
+        // A source can stay disabled indefinitely. Waiting for another Capture would pin the last BIN.
+        internal void Invalidate()
+        {
+            previousData = null;
+            snapshot = null;
+        }
+
         public CollisionProviderSnapshot Capture()
         {
             if (source == null || !source.TryGetInstance(out var data))
-                return UnavailableSourceSnapshot.Instance;
+            {
+                // Keep layer and owner even before the first successful load. An excluded source
+                // must not turn unrelated queries into Unavailable. Never mutate a leased snapshot.
+                int layer = source == null ? -1 : source.gameObject.layer;
+                if (unavailable == null || unavailable.Layer != layer)
+                    unavailable = new UnavailableSourceSnapshot(source, layer);
+                return unavailable;
+            }
             var matrix = data.Mapping.WorldFromCanonical;
             if (snapshot == null || !ReferenceEquals(previousData, data.Data) || !previousMatrix.Equals(matrix) || previousLayer != source.gameObject.layer)
             {
@@ -113,13 +128,19 @@ namespace SplatCollision
 
     internal sealed class UnavailableSourceSnapshot : CollisionProviderSnapshot
     {
-        internal static readonly UnavailableSourceSnapshot Instance = new UnavailableSourceSnapshot();
+        internal UnavailableSourceSnapshot(SvoCollider owner, int layer)
+        {
+            Owner = owner;
+            Layer = layer;
+        }
+
+        public override object Owner { get; }
 
         public override CollisionQueryStatus Status => CollisionQueryStatus.Unavailable;
 
         public override CollisionBounds Bounds => default;
 
-        public override int Layer => -1;
+        public override int Layer { get; }
 
         public override CollisionQueryStatus Raycast(in CollisionRayRequest ray, in CollisionFilter filter, out CollisionHit hit, out bool found)
         {

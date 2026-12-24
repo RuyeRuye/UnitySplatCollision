@@ -13,7 +13,10 @@ namespace SplatCollision
     /// <summary>Creates packed collision data from memory, files, or URI pairs. Unity async entry points require the main thread.</summary>
     public static class SvoCollisionLoader
     {
-        // Addresses are 24-bit. Cap accepted payloads; Web engine/browser response buffering is not a hard memory bound.
+        // Checking elapsed time at batch boundaries avoids timing every node. This is a soft frame budget.
+        const int ValidationBatchNodes = 4096;
+        const int ValidationBudgetMs = 4;
+        // Addresses are 24-bit. Web response buffering is outside this payload limit.
         const int MaxDownloadBytes = 256 * 1024 * 1024;
         const int MaxMetadataBytes = 1024 * 1024;
 
@@ -55,18 +58,18 @@ namespace SplatCollision
             var jsonBytes = await ReadMetadataAsync(jsonLocation, cancellationToken);
             var metadata = SvoJson.ParseMetadata(Encoding.UTF8.GetString(jsonBytes).TrimStart('﻿'));
             if (metadata.ByteCount > MaxDownloadBytes)
-                throw new InvalidDataException("SVO download exceeds the 256 MiB packed-payload safety limit.");
+                throw new InvalidDataException("SVO data exceeds the 256 MiB packed-payload safety limit.");
             var bytes = await ReadBinaryAsync(binaryLocation ?? InferBinaryLocation(jsonLocation), metadata.ByteCount, cancellationToken);
             using (var validation = new SvoValidation(metadata, bytes))
             {
                 var timer = Stopwatch.StartNew();
-                while (!validation.Advance(4096))
+                while (!validation.Advance(ValidationBatchNodes))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    if (timer.ElapsedMilliseconds >= 4)
+                    if (timer.ElapsedMilliseconds >= ValidationBudgetMs)
                     {
                         // A real player-loop yield, including single-threaded Web builds without a task scheduler thread.
-                        await UnityEngine.Awaitable.NextFrameAsync();
+                        await NextUpdateAsync();
                         timer.Restart();
                     }
                 }
@@ -80,6 +83,9 @@ namespace SplatCollision
         {
             if (string.IsNullOrWhiteSpace(json))
                 throw new ArgumentException("Missing metadata location.");
+            // A literal '#' is legal in native file names. Only URI addresses carry fragments.
+            if (Path.IsPathRooted(json) && !json.Contains("://") && json.EndsWith(".voxel.json", StringComparison.OrdinalIgnoreCase))
+                return json.Substring(0, json.Length - 5) + ".bin";
             int cut = json.IndexOfAny(new[] { '?', '#' });
             if (cut < 0)
                 cut = json.Length;
@@ -87,6 +93,23 @@ namespace SplatCollision
             if (!path.EndsWith(".voxel.json", StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("Provide an explicit binary location for this metadata name.");
             return path.Substring(0, path.Length - 5) + ".bin" + json.Substring(cut);
+        }
+
+#if UNITY_EDITOR
+        internal static Func<Task> EditorUpdate;
+#endif
+
+        static async UnityEngine.Awaitable NextUpdateAsync()
+        {
+#if UNITY_EDITOR
+            // Edit mode has no continuously running player loop. The editor supplies a one-shot update.
+            if (!UnityEngine.Application.isPlaying && EditorUpdate != null)
+            {
+                await EditorUpdate();
+                return;
+            }
+#endif
+            await UnityEngine.Awaitable.NextFrameAsync();
         }
 
         static bool TryFile(string location, out string path)
@@ -249,7 +272,7 @@ namespace SplatCollision
                 }
                 CheckDownloadLimit(request, limit, limitError);
                 // A real player-loop yield, including single-threaded Web builds without a task scheduler thread.
-                await UnityEngine.Awaitable.NextFrameAsync();
+                await NextUpdateAsync();
             }
             token.ThrowIfCancellationRequested();
             CheckDownloadLimit(request, limit, limitError);

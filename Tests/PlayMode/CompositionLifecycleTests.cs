@@ -19,7 +19,7 @@ namespace SplatCollision.Tests
         [SetUp]
         public void Create()
         {
-            environment = new GameObject("composition environment"); source = environment.AddComponent<SvoCollider>(); source.SetData(Floor());
+            environment = new GameObject("composition environment"); source = environment.AddComponent<SvoCollider>(); Assert.That(source.Load(Floor()), Is.True, source.LastError);
             actor = new GameObject("independent motion actor"); actor.transform.position = new Vector3(1.5f, 3, -1.5f);
         }
 
@@ -31,15 +31,71 @@ namespace SplatCollision.Tests
         }
 
         [Test]
+        public void UnavailableLayerAndOwnerAreFilteredBeforeCheckingReadiness()
+        {
+            environment.layer = 8;
+            other = new GameObject("unloaded remote source") { layer = 9 };
+            var remote = other.AddComponent<SvoCollider>();
+            var context = SplatCollisionManager.Default.Context;
+            var ray = new Ray(actor.transform.position, Vector3.down);
+            Assert.That(context.Raycast(ray, out _, out _, filter: new CollisionFilter(1 << 9)), Is.EqualTo(CollisionQueryStatus.Unavailable));
+            Assert.That(context.Raycast(ray, out _, out _, filter: new CollisionFilter(1 << 8)), Is.EqualTo(CollisionQueryStatus.Complete));
+            Assert.That(context.Raycast(ray, out _, out _, filter: new CollisionFilter(ignoreOwner: remote)), Is.EqualTo(CollisionQueryStatus.Complete));
+            other.layer = 8;
+            Assert.That(context.Raycast(ray, out _, out _, filter: new CollisionFilter(1 << 8)), Is.EqualTo(CollisionQueryStatus.Unavailable));
+            remote.enabled = false;
+            Assert.That(context.Raycast(ray, out _, out _), Is.EqualTo(CollisionQueryStatus.Complete));
+        }
+
+        [Test]
+        public void UnloadDropsProviderCacheWithoutRequiringAnotherQuery()
+        {
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            var provider = (SvoUnitySourceProvider)typeof(SvoCollider).GetField("provider", flags).GetValue(source);
+            var snapshot = provider.Capture();
+            Assert.That(provider.Capture(), Is.SameAs(snapshot));
+            other = new GameObject("shared source");
+            var shared = other.AddComponent<SvoCollider>();
+            Assert.That(shared.Load(source.CurrentData));
+            source.Unload();
+            Assert.That(typeof(SvoUnitySourceProvider).GetField("previousData", flags).GetValue(provider), Is.Null);
+            Assert.That(typeof(SvoUnitySourceProvider).GetField("snapshot", flags).GetValue(provider), Is.Null);
+            Assert.That(shared.IsReady);
+        }
+
+        [Test]
+        public void ReentrantCancelAndReplacementCannotPublishStaleResults()
+        {
+            var original = source.CurrentData;
+            var next = Floor();
+            int version = source.DataVersion;
+            void Cancel() { if (source.IsLoading) source.CancelLoad(); }
+            source.Changed += Cancel;
+            var cancelled = source.LoadAsync("unread.voxel.json");
+            source.Changed -= Cancel;
+            Assert.That(cancelled.IsCanceled);
+            Assert.That(source.CurrentData, Is.SameAs(original));
+            Assert.That(source.DataVersion, Is.EqualTo(version));
+            void Replace() { if (source.IsLoading) source.Load(next); }
+            source.Changed += Replace;
+            var superseded = source.LoadAsync("unread.voxel.json");
+            source.Changed -= Replace;
+            Assert.That(superseded.IsCanceled);
+            Assert.That(source.CurrentData, Is.SameAs(next));
+            Assert.That(source.DataVersion, Is.EqualTo(version + 1));
+            Assert.That(source.IsReady);
+        }
+
+        [Test]
         public void DistantReplacementDoesNotReplaceMotorOrClearInputAndProvidersRegisterAutomatically()
         {
             var fly = actor.AddComponent<SvoFlyController>(); fly.UpdateAutomatically = false; fly.AdjustSpawn = false;
             Assert.That(fly.Tick(0), Is.True, fly.LastError);
             var motor = fly.Motor; var count = SplatCollisionManager.Default.Context.ProviderCount;
             other = new GameObject("distant source"); other.transform.position = new Vector3(100, 0, 0);
-            var distant = other.AddComponent<SvoCollider>(); distant.ConfigureRoot(other.transform); distant.SetData(Floor());
+            var distant = other.AddComponent<SvoCollider>(); distant.ConfigureRoot(other.transform); Assert.That(distant.Load(Floor()), Is.True, distant.LastError);
             Assert.That(SplatCollisionManager.Default.Context.ProviderCount, Is.EqualTo(count + 1));
-            fly.SetInputSpeedMultiplier(2); distant.SetData(Floor());
+            fly.SetInputSpeedMultiplier(2); Assert.That(distant.Load(Floor()), Is.True, distant.LastError);
             Assert.That(fly.Tick(0), Is.True, fly.LastError); Assert.That(fly.Motor, Is.SameAs(motor));
             Assert.That(fly.NavigationSpeedScale, Is.EqualTo(2)); Assert.That(fly.MotionFrame, Is.Null);
             distant.enabled = false;
@@ -90,7 +146,7 @@ namespace SplatCollision.Tests
         {
             var walk = actor.AddComponent<SvoCharacterController>(); walk.UpdateAutomatically = false; Assert.That(walk.Tick(0));
             var click = actor.AddComponent<SvoClickNavigation>(); click.Configure(walk);
-            Assert.That(click.TryNavigateTo(new Vector3(3, 1, -3), Vector3.up)); source.SetData(Floor());
+            Assert.That(click.TryNavigateTo(new Vector3(3, 1, -3), Vector3.up)); Assert.That(source.Load(Floor()), Is.True, source.LastError);
             click.SendMessage("Update"); Assert.That(click.IsNavigating);
         }
 
@@ -362,7 +418,7 @@ namespace SplatCollision.Tests
                 if (failure == "environment")
                 {
                     source.enabled = true;
-                    source.SetData(Floor());
+                    Assert.That(source.Load(Floor()), Is.True, source.LastError);
                     context.Register(fault);
                 }
                 Assert.That(body.Tick(.02f), Is.True);
